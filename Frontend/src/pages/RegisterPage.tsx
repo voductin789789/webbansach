@@ -1,3 +1,4 @@
+import {newPasswordError, minNewPasswordCharacters} from '../api/passwordPolicy';
 import React,{useState} from 'react';
 import {Link,useNavigate,useLocation} from 'react-router-dom';
 import {BookOpen,CheckCircle2,Eye,EyeOff,LockKeyhole,Mail,Phone,UserRound,ShieldCheck,Truck,LibraryBig} from 'lucide-react';
@@ -10,7 +11,7 @@ export default function RegisterPage(){
  const {login}=useAuth();const navigate=useNavigate();const location=useLocation();const redirectTo=(location.state as {from?:string}|null)?.from;
  async function submit(e:React.FormEvent){e.preventDefault();if(busy)return;setError('');
  if(name.trim().length<2){setError('Họ và tên phải có ít nhất 2 ký tự.');return}
- if(password.length<8){setError('Mật khẩu cần có ít nhất 8 ký tự.');return}
+ const passwordError=newPasswordError(password);if(passwordError){setError(passwordError);return}
  if(password!==confirm){setError('Xác nhận mật khẩu không trùng khớp.');return}
  if(phone.trim()&&!/^(0|\+84)[0-9]{9,10}$/.test(phone.trim().replace(/[ .-]/g,''))){setError('Số điện thoại chưa đúng định dạng.');return}
  setBusy(true);try{const r=await api.post('/auth/register',{name:name.trim(),email:email.trim(),password,phone:phone.trim()||undefined});const {user,token}=r.data.data;login({...user,id:String(user.id),role:user.role.toLowerCase()},token);toast.success('Đăng ký thành công!');navigate(redirectTo?.startsWith('/')&&!redirectTo.startsWith('//')?redirectTo:'/',{replace:true});}
@@ -20,7 +21,7 @@ export default function RegisterPage(){
  <form onSubmit={submit} className="auth-form"><label>Họ và tên <span>*</span><span className="auth-input-wrap"><UserRound size={18}/><input autoComplete="name" placeholder="Nguyễn Văn A" required minLength={2} value={name} onChange={e=>setName(e.target.value)}/></span></label>
  <label>Email <span>*</span><span className="auth-input-wrap"><Mail size={18}/><input autoComplete="email" type="email" placeholder="email@example.com" required value={email} onChange={e=>setEmail(e.target.value)}/></span></label>
  <label>Số điện thoại <small>(không bắt buộc)</small><span className="auth-input-wrap"><Phone size={18}/><input autoComplete="tel" type="tel" placeholder="09xxxxxxxx" value={phone} onChange={e=>setPhone(e.target.value)}/></span></label>
- <label>Mật khẩu <span>*</span><span className="auth-input-wrap"><LockKeyhole size={18}/><input autoComplete="new-password" type={show?'text':'password'} placeholder="Ít nhất 8 ký tự" minLength={8} required value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" className="auth-eye" onClick={()=>setShow(v=>!v)} aria-label={show?'Ẩn mật khẩu':'Hiện mật khẩu'}>{show?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
+ <label>Mật khẩu <span>*</span><span className="auth-input-wrap"><LockKeyhole size={18}/><input autoComplete="new-password" type={show?'text':'password'} placeholder="Ít nhất 15 ký tự" minLength={minNewPasswordCharacters} required value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" className="auth-eye" onClick={()=>setShow(v=>!v)} aria-label={show?'Ẩn mật khẩu':'Hiện mật khẩu'}>{show?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
  <label>Xác nhận mật khẩu <span>*</span><span className="auth-input-wrap"><LockKeyhole size={18}/><input autoComplete="new-password" type={show?'text':'password'} placeholder="Nhập lại mật khẩu" required value={confirm} onChange={e=>setConfirm(e.target.value)}/></span></label>
  {error&&<p className="auth-form-error" role="alert">{error}</p>}
  <button type="submit" className="auth-submit" disabled={busy}>{busy?'Đang tạo tài khoản...':'Tạo tài khoản'} <span aria-hidden="true">→</span></button></form>

@@ -18,6 +18,7 @@ router.get('/:id', (req, res, next) => orderController.getOrderById(req, res, ne
 router.get('/', roleMiddleware('ADMIN'), (req, res, next) => orderController.getAllOrders(req, res, next));
 router.patch('/confirm-all', roleMiddleware('ADMIN'), (req, res, next) => orderController.confirmAllPendingOrders(req, res, next));
 router.patch('/:id/status', roleMiddleware('ADMIN'), (req, res, next) => orderController.updateOrderStatus(req, res, next));
+router.patch('/:id/payment', roleMiddleware('ADMIN'), (req, res, next) => orderController.confirmCod(req, res, next));
 
 export default router;
 

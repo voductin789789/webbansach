@@ -1,5 +1,5 @@
-import { api } from './httpClient';
-const backendOrigin = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/api\/?$/, '');
+import { api, API_BASE_URL } from './httpClient';
+const backendOrigin = /^https?:\/\//i.test(API_BASE_URL) ? new URL(API_BASE_URL).origin : '';
 const coverUrl = (url?: string | null) => url?.startsWith('/uploads/') ? `${backendOrigin}${url}` : (url ?? '');
 import type { Book } from '../types';
 export interface ApiEnvelope<T> { success: boolean; message: string; data: T; pagination?: { page: number; limit: number; total: number; totalPages: number } }
@@ -11,8 +11,8 @@ export const mapBook = (b: BackendBook): Book => ({
  stock: b.stock, rating: 0, publisher: b.publisher ?? undefined, pages: b.pages ?? undefined,
  publishYear: b.publicationYear ?? undefined,
 });
-export async function fetchBooks(params: Record<string, string | number | undefined> = {}) {
- const { data } = await api.get<ApiEnvelope<BackendBook[]>>('/books', { params });
+export async function fetchBooks(params: Record<string, string | number | undefined> = {}, admin = false) {
+ const { data } = await api.get<ApiEnvelope<BackendBook[]>>(admin ? '/books/admin' : '/books', { params });
  return { books: data.data.map(mapBook), pagination: data.pagination };
 }
 export async function fetchBook(id: string) {

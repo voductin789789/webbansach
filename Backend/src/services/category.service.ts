@@ -1,8 +1,10 @@
 import prisma from '../config/prisma';
+import { HttpError } from '../utils/httpError';
 
 export class CategoryService {
-  async getAll() {
+  async getAll(admin = false) {
     return prisma.category.findMany({
+      where: admin ? {} : { isActive: true },
       include: {
         _count: {
           select: { books: true },
@@ -12,14 +14,14 @@ export class CategoryService {
     });
   }
 
-  async getById(id: number) {
+  async getById(id: number, admin = false) {
     const category = await prisma.category.findUnique({
-      where: { id },
+      where: { id, ...(admin ? {} : { isActive: true }) },
       include: { books: true },
     });
 
     if (!category) {
-      throw new Error('Không tìm thấy danh mục');
+      throw new HttpError(404, 'Không tìm thấy danh mục');
     }
 
     return category;
@@ -31,14 +33,14 @@ export class CategoryService {
     });
 
     if (existing) {
-      throw new Error('Tên danh mục này đã tồn tại');
+      throw new HttpError(409, 'Tên danh mục này đã tồn tại');
     }
 
     return prisma.category.create({ data });
   }
 
   async update(id: number, data: { name?: string; slug?: string; description?: string; isActive?: boolean }) {
-    await this.getById(id);
+    await this.getById(id, true);
     return prisma.category.update({
       where: { id },
       data,
@@ -46,7 +48,7 @@ export class CategoryService {
   }
 
   async delete(id: number) {
-    await this.getById(id);
+    await this.getById(id, true);
     return prisma.category.delete({
       where: { id },
     });

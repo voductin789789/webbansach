@@ -26,6 +26,7 @@ export const Header: React.FC = () => {
     { label: 'Trang chủ', path: '/' },
     { label: 'Danh mục sách', path: '/categories' },
     { label: 'Sách mới', path: '/books?sort=newest' },
+    { label: 'Tác giả', path: '/authors' },
     ...(isAuthenticated && !isAdmin ? [{ label: 'Đơn mua', path: '/profile' }] : []),
     
     
@@ -54,7 +55,7 @@ export const Header: React.FC = () => {
             gap: '8px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+          <div className="store-header-benefits" style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Phone size={14} color="#E74C3C" /> Website Bán Sách Trực Tuyến
             </span>
@@ -92,7 +93,7 @@ export const Header: React.FC = () => {
       {/* Main Header (Logo + Search + Cart + Account) */}
       <div style={{ padding: '16px 0', borderBottom: '1px solid #F1F5F9' }}>
         <div
-          className="container"
+          className="container store-header-main"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -149,10 +150,11 @@ export const Header: React.FC = () => {
           <SearchSuggestions />
 
           {/* Right Actions: Cart & Account */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
+          <div className="store-header-actions" style={{ display: 'flex', alignItems: 'center' }}>
             {/* Cart Button */}
             <Link
               to="/cart"
+              aria-label="Giỏ hàng"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -209,7 +211,7 @@ export const Header: React.FC = () => {
                   }}
                 >
                   <UserIcon size={18} color="#2C3E50" />
-                  <span>{user?.name || 'Tài khoản'}</span>
+                  <span className="hidden-mobile">{user?.name || 'Tài khoản'}</span>
                 </div>
                 <button
                   onClick={logout}
@@ -230,6 +232,7 @@ export const Header: React.FC = () => {
             ) : (
               <Link
                 to="/login"
+                aria-label="Đăng nhập"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -243,7 +246,7 @@ export const Header: React.FC = () => {
                 }}
               >
                 <UserIcon size={18} />
-                <span>Đăng nhập</span>
+                <span className="hidden-mobile">Đăng nhập</span>
               </Link>
             )}
 
@@ -251,14 +254,14 @@ export const Header: React.FC = () => {
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               style={{
-                display: 'none',
                 background: 'none',
                 border: 'none',
                 cursor: 'pointer',
                 color: '#2C3E50',
               }}
               className="mobile-menu-toggle"
-              aria-label="Toggle Menu"
+              aria-label={mobileMenuOpen ? 'Đóng điều hướng' : 'Mở điều hướng'}
+              aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? <X size={26} /> : <Menu size={26} />}
             </button>
@@ -268,6 +271,7 @@ export const Header: React.FC = () => {
 
       {/* Navigation Bar (Desktop) */}
       <nav
+        className="store-navigation"
         style={{
           backgroundColor: '#2C3E50',
           color: '#FFFFFF',
@@ -322,6 +326,7 @@ export const Header: React.FC = () => {
       {/* Mobile Drawer Navigation */}
       {mobileMenuOpen && (
         <div
+          className="store-mobile-navigation"
           style={{
             backgroundColor: '#2C3E50',
             color: '#FFFFFF',

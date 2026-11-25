@@ -3,6 +3,7 @@ import './AuthPages.css';
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { api } from '../api/httpClient';
+import { passwordFitsBcrypt } from '../api/passwordPolicy';
 import { useAuth } from '../providers/AuthProvider';
 import { toast } from '../components/ui/Toast';
 import { Button, Input } from '../components/ui';
@@ -19,6 +20,7 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    if (!passwordFitsBcrypt(password)) { toast.error('Mật khẩu tối đa 72 byte UTF-8.'); return; }
     setSubmitting(true);
     try {
       const response = await api.post('/auth/login', { email, password });
@@ -79,6 +81,7 @@ export const LoginPage: React.FC = () => {
           <Input
             label="Email"
             type="email"
+            autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             leftIcon={<Mail size={16} />}
@@ -88,13 +91,15 @@ export const LoginPage: React.FC = () => {
           <Input
             label="Mật khẩu"
             type="password"
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             leftIcon={<Lock size={16} />}
             required
           />
 
-          <Button type="submit" variant="primary" fullWidth size="lg">
+          <p className="login-recovery-link"><Link to="/forgot-password" state={{ email }}>Quên mật khẩu?</Link></p>
+          <Button type="submit" variant="primary" fullWidth size="lg" disabled={submitting}>
             {submitting ? 'Đang đăng nhập...' : 'Đăng Nhập'}
           </Button>
         </form>

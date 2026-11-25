@@ -1,15 +1,20 @@
 import prisma from '../config/prisma';
+import { HttpError } from '../utils/httpError';
+import { decimalVnd } from '../utils/money';
 
-const fail = (message: string, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+const fail = (message: string, statusCode = 400) => new HttpError(statusCode, message);
 const validId = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
 const validQty = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
 
 export class CartService {
   async get(userId: number) {
-    const cart = await prisma.cart.findUnique({ where: { userId }, include: { items: { include: { book: true }, orderBy: { createdAt: 'asc' } } } });
+    const cart = await prisma.cart.findUnique({ where: { userId }, include: { items: {
+      where: { book: { category: { isActive: true } } },
+      include: { book: true }, orderBy: { createdAt: 'asc' },
+    } } });
     return (cart?.items ?? []).map(({ book, quantity }) => ({
       bookId: String(book.id), title: book.title, author: book.author,
-      coverImage: book.coverImage ?? '', price: book.discountPrice ?? book.price,
+      coverImage: book.coverImage ?? '', price: decimalVnd(book.discountPrice ?? book.price).toNumber(),
       quantity, stock: book.stock,
     }));
   }
@@ -18,7 +23,7 @@ export class CartService {
     if (!validId(bookId) || !validQty(quantity)) throw fail('Sách hoặc số lượng không hợp lệ');
     const id = Number(bookId), count = Number(quantity);
     await prisma.$transaction(async tx => {
-      const book = await tx.book.findUnique({ where: { id }, select: { stock: true, title: true } });
+      const book = await tx.book.findUnique({ where: { id, category: { isActive: true } }, select: { stock: true, title: true } });
       if (!book) throw fail('Không tìm thấy sách', 404);
       if (book.stock < count) throw fail(`Sách "${book.title}" chỉ còn ${book.stock} cuốn`, 409);
       const cart = await tx.cart.upsert({ where: { userId }, create: { userId }, update: {} });
@@ -34,7 +39,7 @@ export class CartService {
     if (!validId(bookId) || !validQty(quantity)) throw fail('Sách hoặc số lượng không hợp lệ');
     const id = Number(bookId), count = Number(quantity);
     await prisma.$transaction(async tx => {
-      const book = await tx.book.findUnique({ where: { id }, select: { stock: true, title: true } });
+      const book = await tx.book.findUnique({ where: { id, category: { isActive: true } }, select: { stock: true, title: true } });
       if (!book) throw fail('Không tìm thấy sách', 404);
       if (count > book.stock) throw fail(`Sách "${book.title}" chỉ còn ${book.stock} cuốn`, 409);
       const cart = await tx.cart.findUnique({ where: { userId } });
@@ -71,7 +76,7 @@ export class CartService {
     await prisma.$transaction(async tx => {
       const cart = await tx.cart.upsert({ where: { userId }, create: { userId }, update: {} });
       for (const [bookId, quantity] of combined) {
-        const book = await tx.book.findUnique({ where: { id: bookId }, select: { stock: true } });
+        const book = await tx.book.findUnique({ where: { id: bookId, category: { isActive: true } }, select: { stock: true } });
         if (!book || book.stock <= 0) continue;
         const existing = await tx.cartItem.findUnique({ where: { cartId_bookId: { cartId: cart.id, bookId } } });
         const next = Math.min(book.stock, (existing?.quantity ?? 0) + quantity);

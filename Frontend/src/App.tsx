@@ -14,6 +14,7 @@ const CategoriesPage = lazy(() => import('./pages/CategoriesPage'));
 const CartPage = lazy(() => import('./pages/CartPage'));
 const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+const PasswordRecoveryPage = lazy(() => import('./pages/PasswordRecoveryPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const OrdersPage = lazy(() => import('./pages/OrdersPage'));
@@ -21,12 +22,15 @@ const OrderDetailPage = lazy(() => import('./pages/OrderDetailPage'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const ContactPage = lazy(() => import('./pages/ContactPage'));
+const AuthorsPage = lazy(() => import('./pages/AuthorsPage'));
 
 // Admin Pages
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const AdminCategories = lazy(() => import('./pages/admin/AdminCategories'));
 const AdminBooks = lazy(() => import('./pages/admin/AdminBooks'));
 const AdminOrders = lazy(() => import('./pages/admin/AdminOrders'));
+const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'));
+const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
 
 // Loading Page Fallback
 const PageLoading: React.FC = () => (
@@ -61,8 +65,10 @@ export const App: React.FC = () => {
           <Route path="/cart" element={<CartPage />} />
           <Route element={<RouteGuard />}><Route path="/checkout" element={<CheckoutPage />} /><Route path="/profile" element={<ProfilePage />} /><Route path="/my-orders" element={<OrdersPage />} /><Route path="/my-orders/:id" element={<OrderDetailPage />} /></Route>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/forgot-password" element={<PasswordRecoveryPage mode="request" />} />
+          <Route path="/reset-password" element={<PasswordRecoveryPage mode="reset" />} />
           <Route path="/register" element={<RegisterPage />} />
-          <Route path="/authors" element={<BooksPage />} />
+          <Route path="/authors" element={<AuthorsPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />
         </Route>
@@ -74,8 +80,8 @@ export const App: React.FC = () => {
           <Route path="categories" element={<AdminCategories />} />
           <Route path="books" element={<AdminBooks />} />
           <Route path="orders" element={<AdminOrders />} />
-          <Route path="users" element={<div style={{ padding: '20px' }}><h2>Quản Lý Người Dùng (Placeholder FE4)</h2></div>} />
-          <Route path="settings" element={<div style={{ padding: '20px' }}><h2>Cấu Hình Hệ Thống (Placeholder)</h2></div>} />
+          <Route path="users" element={<AdminUsers />} />
+          <Route path="settings" element={<AdminSettings />} />
         </Route>
 
         </Route>

@@ -274,3 +274,15 @@ body{background:#faf8f5}button,input,select{font:inherit}button{cursor:pointer}b
 .suggestion-all{width:100%;margin-top:5px;padding:12px;border-radius:7px;background:#f9eae4;color:#a53f30;border:0;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px}
 .related-books{margin:55px 0 5px}
 @media(max-width:720px){.search-box{flex-basis:100%;order:3;max-width:none}.search-dropdown{max-height:320px}.related-books{margin-top:38px}}
+
+.store-header-actions { gap: 18px; }
+.mobile-menu-toggle, .store-mobile-navigation { display: none; }
+
+@media (max-width: 720px) {
+  .store-header-benefits { flex-wrap: wrap; }
+  .store-header-main { flex-wrap: wrap; }
+  .store-header-actions { gap: 8px; }
+  .store-header-actions .hidden-mobile, .store-navigation { display: none; }
+  .mobile-menu-toggle { display: grid; place-items: center; }
+  .store-mobile-navigation { display: block; }
+}

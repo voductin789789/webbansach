@@ -1,0 +1,47 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: bookstore
+      MYSQL_USER: bookstore
+      MYSQL_PASSWORD: ${BOOKSTORE_DB_PASSWORD:?set BOOKSTORE_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${BOOKSTORE_DB_ROOT_PASSWORD:?set BOOKSTORE_DB_ROOT_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: [CMD, mysqladmin, ping, -h, 127.0.0.1, --silent]
+      interval: 5s
+      timeout: 4s
+      retries: 25
+  api:
+    build:
+      context: .
+      dockerfile: docker/Backend.Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql://bookstore:${BOOKSTORE_DB_PASSWORD:?set BOOKSTORE_DB_PASSWORD}@db:3306/bookstore
+      JWT_SECRET: ${BOOKSTORE_JWT_SECRET:?set BOOKSTORE_JWT_SECRET}
+      CLIENT_URL: ${BOOKSTORE_CLIENT_ORIGINS:-}
+      TRUSTED_PROXY_CIDRS: ${BOOKSTORE_TRUSTED_PROXY_CIDRS:-}
+    volumes:
+      - book_uploads:/app/upload
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Frontend.Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BOOKSTORE_HTTP_PORT:-8080}:80"
+
+volumes:
+  mysql_data:
+  book_uploads:

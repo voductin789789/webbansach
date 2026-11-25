@@ -1,14 +1,15 @@
-import dotenv from 'dotenv';
-dotenv.config();
-
+import { requireDatabaseUrl } from './config/env';
 import app from './app';
 import prisma from './config/prisma';
+
+requireDatabaseUrl();
 
 const PORT = process.env.PORT || 3000;
 
 const server = app.listen(PORT, () => {
   console.log(`🚀 Server đang chạy tại: http://localhost:${PORT}`);
   console.log(`📡 Health check: http://localhost:${PORT}/api/health`);
+  console.log(`📡 Readiness check: http://localhost:${PORT}/api/ready`);
 });
 
 // Xử lý đóng kết nối an toàn khi tắt server

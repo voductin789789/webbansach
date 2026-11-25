@@ -4,6 +4,10 @@ import { authMiddleware } from '../middlewares/auth.middleware';
 import { roleMiddleware } from '../middlewares/role.middleware';
 
 const router = Router();
+const admin = roleMiddleware('ADMIN');
+
+router.get('/admin', authMiddleware, admin, (req, res, next) => categoryController.getAll(req, res, next, true));
+router.get('/admin/:id', authMiddleware, admin, (req, res, next) => categoryController.getById(req, res, next, true));
 
 // Public routes
 router.get('/', (req, res, next) => categoryController.getAll(req, res, next));

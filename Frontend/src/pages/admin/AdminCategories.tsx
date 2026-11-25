@@ -41,7 +41,7 @@ export const AdminCategories: React.FC = () => {
   const fetchCategories = async () => {
     setLoading(true);
     try {
-      const response = await api.get<{ data: (Category & { id: number; _count?: { books: number } })[] }>('/categories');
+      const response = await api.get<{ data: (Category & { id: number; _count?: { books: number } })[] }>('/categories/admin');
       setCategories(response.data.data.map(c => ({...c, id:String(c.id), bookCount:c._count?.books||0})));
     } catch { toast.error('Không thể tải danh mục từ máy chủ'); }
     finally { setLoading(false); }

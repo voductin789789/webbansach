@@ -5,6 +5,10 @@ import { roleMiddleware } from '../middlewares/role.middleware';
 import { upload } from '../middlewares/upload.middleware';
 
 const router = Router();
+const admin = roleMiddleware('ADMIN');
+
+router.get('/admin', authMiddleware, admin, (req, res, next) => bookController.getAll(req, res, next, true));
+router.get('/admin/:id', authMiddleware, admin, (req, res, next) => bookController.getById(req, res, next, true));
 
 // Public routes
 router.get('/', (req, res, next) => bookController.getAll(req, res, next));

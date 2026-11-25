@@ -20,7 +20,7 @@ test('Tạo đơn idempotent, hủy đơn hoàn tồn kho đúng một lần', {
   const before = await call(`/books/${bookId}`);
   assert.ok(before.body.data.stock >= 1,'Sách test phải còn ít nhất một cuốn');
   const stockBefore = before.body.data.stock;
-  const request = { clientRequestId:randomUUID(),recipientName:'Khách kiểm thử',recipientPhone:'0900000000',shippingAddress:'Địa chỉ kiểm thử số 123',paymentMethod:'COD',items:[{bookId,quantity:1}]};
+  const request = { clientRequestId:randomUUID(),recipientName:'Khách kiểm thử',recipientPhone:'0900000000',shippingAddress:'Địa chỉ kiểm thử số 123',paymentMethod:'COD',items:[{bookId,quantity:1,expectedUnitPrice:before.body.data.discountPrice ?? before.body.data.price}]};
   const first = await call('/orders','POST',token,request);
   assert.equal(first.status,201,'Tạo đơn thất bại');
   const twice = await call('/orders','POST',token,request);

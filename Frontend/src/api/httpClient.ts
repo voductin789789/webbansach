@@ -1,12 +1,20 @@
 // src/api/httpClient.ts
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, CanceledError, InternalAxiosRequestConfig } from 'axios';
 import { toast } from '../components/ui/Toast';
+import { currentSession, isCurrentSession, type RequestSession } from './session';
+
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    bookstoreSession?: RequestSession;
+  }
+}
 
 // URL cơ sở của backend API (hỗ trợ biến môi trường Vite VITE_API_URL)
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+export const API_BASE_URL = import.meta.env.VITE_API_URL?.trim() || '/api';
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
+  allowAbsoluteUrls: false,
   timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
@@ -16,7 +24,10 @@ export const api = axios.create({
 // Request Interceptor: Tự động đính kèm JWT token vào header
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const token = sessionStorage.getItem('access_token');
+    const session = config.bookstoreSession ?? currentSession();
+    if (!isCurrentSession(session)) throw new CanceledError('Phiên đăng nhập đã thay đổi');
+    config.bookstoreSession = session;
+    const token = session.token;
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -31,6 +42,8 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError<{ message?: string }>) => {
+    const session = error.config?.bookstoreSession;
+    if (session && !isCurrentSession(session)) return Promise.reject(error);
     if (error.response) {
       const status = error.response.status;
       const message = error.response.data?.message;
@@ -40,7 +53,7 @@ api.interceptors.response.use(
           // Xử lý 401: Hết hạn phiên đăng nhập
           // Chỉ xóa phiên nếu API có gửi token. Đăng nhập sai mật khẩu (401)
           // không được xóa phiên đang hoạt động hay tác động tới tab khác.
-          const hadAuthorization = Boolean(error.config?.headers?.Authorization);
+          const hadAuthorization = Boolean(session?.token);
           if (hadAuthorization) {
             sessionStorage.removeItem('access_token');
             sessionStorage.removeItem('auth_user');

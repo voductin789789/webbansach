@@ -9,15 +9,16 @@ interface Category{id:number;name:string;slug:string}
 export default function BooksPage(){
  const [params,setParams]=useSearchParams();const {slug}=useParams();const navigate=useNavigate();
  const [books,setBooks]=useState<Book[]>([]);const [categories,setCategories]=useState<Category[]>([]);
+ const [categoriesLoaded,setCategoriesLoaded]=useState(false);
  const [pages,setPages]=useState(1),[count,setCount]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const page=Math.max(1,Number(params.get('page')||1));const search=params.get('search')||'';const categoryId=params.get('categoryId')||'';const sort=params.get('sort')||'newest';
- useEffect(()=>{api.get('/categories').then(r=>setCategories(r.data.data||[])).catch(()=>setCategories([]))},[]);
- useEffect(()=>{let active=true;setLoading(true);setError('');(async()=>{try{
-  let id=categoryId;if(slug){const c=categories.find(c=>c.slug===slug);if(!c){if(!categories.length)return;throw Error('Không tìm thấy danh mục')}id=String(c.id)}
+ useEffect(()=>{api.get('/categories').then(r=>setCategories(r.data.data||[])).catch(()=>setCategories([])).finally(()=>setCategoriesLoaded(true))},[]);
+ useEffect(()=>{let active=true;setLoading(true);setError('');if(slug&&!categoriesLoaded)return;(async()=>{try{
+  let id=categoryId;if(slug){const c=categories.find(c=>c.slug===slug);if(!c){setBooks([]);setCount(0);setPages(1);return;}id=String(c.id)}
   const sorting:Record<string,{sortBy:string,sortOrder:string}>={newest:{sortBy:'createdAt',sortOrder:'desc'},priceAsc:{sortBy:'price',sortOrder:'asc'},priceDesc:{sortBy:'price',sortOrder:'desc'},title:{sortBy:'title',sortOrder:'asc'}};
   const result=await fetchBooks({page,limit:12,search:search||undefined,categoryId:id||undefined,...(sorting[sort]||sorting.newest)});
   if(active){setBooks(result.books);setPages(result.pagination?.totalPages||1);setCount(result.pagination?.total||0)}
- }catch{if(active)setError('Không thể tải danh sách sách. Hãy kiểm tra Backend.')}finally{if(active)setLoading(false)}})();return()=>{active=false}},[page,search,categoryId,slug,sort,categories]);
+ }catch{if(active)setError('Không thể tải danh sách sách. Hãy kiểm tra Backend.')}finally{if(active)setLoading(false)}})();return()=>{active=false}},[page,search,categoryId,slug,sort,categories,categoriesLoaded]);
  const change=(k:string,v:string)=>{const next=new URLSearchParams(params);if(v)next.set(k,v);else next.delete(k);if(k!=='page')next.delete('page');setParams(next)};
  return <main className="container catalog-page">
  <div className="page-heading"><div><span className="eyebrow">TỦ SÁCH CỦA CHÚNG TÔI</span><h1>Khám phá sách</h1><p>Tìm cuốn sách bạn yêu thích từ kho sách hiện có.</p></div></div>

@@ -1,12 +1,23 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
+import { HttpError } from '../utils/httpError';
+import { decimalVnd } from '../utils/money';
 import { CreateBookInput, UpdateBookInput, QueryBookInput } from '../validators/book.validator';
 
+function publicPrices<T extends { price: number; discountPrice: number | null }>(book: T): T {
+  return {
+    ...book, price: decimalVnd(book.price).toNumber(),
+    discountPrice: book.discountPrice === null ? null : decimalVnd(book.discountPrice).toNumber(),
+  };
+}
+
 export class BookService {
-  async getAll(query: QueryBookInput) {
-    const { page, limit, search, categoryId, minPrice, maxPrice, sortBy, sortOrder } = query;
+  async getAll(query: QueryBookInput, admin = false) {
+    const { page, limit, search, author, categoryId, minPrice, maxPrice, sortBy, sortOrder } = query;
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: Prisma.BookWhereInput = admin ? {} : { category: { isActive: true } };
+    if (author) where.author = author;
 
     if (search) {
       where.OR = [
@@ -41,7 +52,7 @@ export class BookService {
     ]);
 
     return {
-      books,
+      books: admin ? books : books.map(publicPrices),
       pagination: {
         page,
         limit,
@@ -51,9 +62,9 @@ export class BookService {
     };
   }
 
-  async getById(id: number) {
+  async getById(id: number, admin = false) {
     const book = await prisma.book.findUnique({
-      where: { id },
+      where: { id, ...(admin ? {} : { category: { isActive: true } }) },
       include: {
         category: true,
         reviews: {
@@ -68,15 +79,15 @@ export class BookService {
     });
 
     if (!book) {
-      throw new Error('Không tìm thấy thông tin sách');
+      throw new HttpError(404, 'Không tìm thấy thông tin sách');
     }
 
-    return book;
+    return admin ? book : publicPrices(book);
   }
 
   async getBySlug(slug: string) {
     const book = await prisma.book.findUnique({
-      where: { slug },
+      where: { slug, category: { isActive: true } },
       include: {
         category: true,
         reviews: {
@@ -90,10 +101,22 @@ export class BookService {
     });
 
     if (!book) {
-      throw new Error('Không tìm thấy thông tin sách');
+      throw new HttpError(404, 'Không tìm thấy thông tin sách');
     }
 
-    return book;
+    return publicPrices(book);
+  }
+
+  async getAuthors(search: string, page: number, limit: number) {
+    const groups = await prisma.book.groupBy({
+      by: ['author'],
+      where: { category: { isActive: true }, author: { contains: search, notIn: ['', 'Đang cập nhật'] } },
+      orderBy: { author: 'asc' },
+      skip: (page - 1) * limit,
+      take: limit + 1,
+      _count: { _all: true },
+    });
+    return { authors: groups.slice(0, limit).map(row => ({ name: row.author, books: row._count._all })), hasMore: groups.length > limit };
   }
 
   async create(data: CreateBookInput) {
@@ -118,16 +141,33 @@ export class BookService {
   }
 
   async update(id: number, data: UpdateBookInput) {
-    await this.getById(id);
-    return prisma.book.update({
-      where: { id },
-      data,
-      include: { category: true },
-    });
+    const { stock, stockVersion, ...fields } = data;
+    if (stock === undefined) {
+      return prisma.book.update({
+        where: { id },
+        data: fields,
+        include: { category: true },
+      });
+    }
+    if (stockVersion === undefined) throw new HttpError(400, 'Cần gửi phiên bản tồn kho.');
+
+    return prisma.$transaction(async tx => {
+      // The version must be in the SQL UPDATE predicate, not only a preliminary lookup.
+      const updated = await tx.book.updateMany({
+        where: { id, stockVersion },
+        data: { ...fields, stock, stockVersion: { increment: 1 } },
+      });
+      if (updated.count !== 1) {
+        const book = await tx.book.findUnique({ where: { id }, select: { id: true } });
+        if (!book) throw new HttpError(404, 'Không tìm thấy thông tin sách');
+        throw new HttpError(409, 'Tồn kho đã thay đổi. Hãy tải tồn kho mới trước khi lưu.', 'STOCK_CONFLICT');
+      }
+      return tx.book.findUniqueOrThrow({ where: { id }, include: { category: true } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
   async delete(id: number) {
-    await this.getById(id);
+    await this.getById(id, true);
     return prisma.book.delete({
       where: { id },
     });

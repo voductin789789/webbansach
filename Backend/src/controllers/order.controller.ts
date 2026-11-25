@@ -30,7 +30,7 @@ const createOrderSchema = z.object({
     .min(5, 'Địa chỉ giao hàng phải có ít nhất 5 ký tự'),
 
   paymentMethod: z
-    .enum(['COD', 'VNPAY', 'MOMO', 'BANKING'])
+    .literal('COD')
     .default('COD'),
 
   note: z.string().trim().optional(),
@@ -42,6 +42,7 @@ const createOrderSchema = z.object({
       z.object({
         bookId: z.coerce.number().int().positive(),
         quantity: z.coerce.number().int().positive(),
+        expectedUnitPrice: z.number().finite().nonnegative(),
       })
     )
     .min(1, 'Đơn hàng phải có ít nhất 1 sản phẩm'),
@@ -117,6 +118,16 @@ export class OrderController {
         'Đặt hàng thành công',
         201
       );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async confirmCod(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = orderIdSchema.parse(req.params.id);
+      z.object({ confirmed: z.literal(true) }).parse(req.body);
+      sendSuccess(res, await orderService.confirmCod(id, req.user!.id), 'Đã xác nhận thu tiền COD');
     } catch (error) {
       next(error);
     }

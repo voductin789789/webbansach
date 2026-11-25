@@ -1,5 +1,7 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../config/prisma';
+import { contactLimiter } from '../middlewares/rateLimit';
+import { sendError, sendSuccess } from '../utils/response';
 
 const router = Router();
 const subjects = new Set([
@@ -7,7 +9,7 @@ const subjects = new Set([
 ]);
 
 // Công khai: tiếp nhận lời nhắn. Không công khai danh sách liên hệ để bảo vệ dữ liệu cá nhân.
-router.post('/', async (req: Request, res: Response): Promise<void> => {
+router.post('/', contactLimiter, async (req: Request, res: Response): Promise<void> => {
   const { name, email, subject, message } = req.body ?? {};
   const cleanName = typeof name === 'string' ? name.trim() : '';
   const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -17,16 +19,11 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
   if (cleanName.length < 2 || cleanName.length > 100 ||
       cleanEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
       !subjects.has(cleanSubject) || cleanMessage.length < 10 || cleanMessage.length > 3000) {
-    res.status(400).json({ success: false, message: 'Thông tin liên hệ chưa hợp lệ. Vui lòng kiểm tra lại nội dung.' });
+    sendError(res, 'Thông tin liên hệ chưa hợp lệ. Vui lòng kiểm tra lại nội dung.', 400);
     return;
   }
-  try {
-    await prisma.contactMessage.create({ data: { name: cleanName, email: cleanEmail, subject: cleanSubject, message: cleanMessage } });
-    res.status(201).json({ success: true, message: 'Đã tiếp nhận yêu cầu liên hệ.' });
-  } catch (error) {
-    console.error('[Contact] Lỗi lưu liên hệ:', error);
-    res.status(500).json({ success: false, message: 'Không thể lưu lời nhắn lúc này. Vui lòng thử lại.' });
-  }
+  await prisma.contactMessage.create({ data: { name: cleanName, email: cleanEmail, subject: cleanSubject, message: cleanMessage } });
+  sendSuccess(res, undefined, 'Đã tiếp nhận yêu cầu liên hệ.', 201);
 });
 
 export default router;

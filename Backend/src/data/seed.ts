@@ -1,6 +1,5 @@
 
 import prisma from '../config/prisma';
-import { hash } from 'bcrypt';
 import fs from 'fs';
 import path from 'path';
 
@@ -23,13 +22,6 @@ function loadJson<T>(filename: string): T {
 // TYPES
 // ============================================================
 
-interface SeedUser {
-    name: string;
-    email: string;
-    password: string;
-    role: 'CUSTOMER' | 'ADMIN';
-}
-
 interface SeedCategory {
     name: string;
     slug: string;
@@ -49,41 +41,7 @@ interface SeedBook {
 }
 
 // ============================================================
-// 1. SEED USERS
-// ============================================================
-
-async function seedUsers(): Promise<void> {
-    console.log('Seeding users...');
-
-    const users = loadJson<SeedUser[]>('users.json');
-
-    for (const user of users) {
-        const existingUser = await prisma.user.findUnique({
-            where: { email: user.email },
-        });
-
-        if (existingUser) {
-            console.log(`User đã tồn tại: ${user.email}`);
-            continue;
-        }
-
-        const hashedPassword = await hash(user.password, 10);
-
-        await prisma.user.create({
-            data: {
-                name: user.name,
-                email: user.email,
-                password: hashedPassword,
-                role: user.role,
-            },
-        });
-    }
-
-    console.log('Seed users hoàn tất.');
-}
-
-// ============================================================
-// 2. SEED CATEGORIES
+// 1. SEED CATEGORIES
 // ============================================================
 
 async function seedCategories(): Promise<void> {
@@ -107,7 +65,7 @@ async function seedCategories(): Promise<void> {
 }
 
 // ============================================================
-// 3. SEED BOOKS
+// 2. SEED BOOKS
 // ============================================================
 
 async function seedBooks(): Promise<void> {
@@ -176,7 +134,7 @@ const categoryMap = new Map<string, number>(
 }
 
 // ============================================================
-// 4. SEED CARTS
+// 3. SEED CARTS
 // ============================================================
 
 async function seedCarts(): Promise<void> {
@@ -206,7 +164,6 @@ async function seedCarts(): Promise<void> {
 async function main(): Promise<void> {
     console.log('Bắt đầu seed dữ liệu Website Bán Sách...');
 
-    await seedUsers();
     await seedCategories();
     await seedBooks();
     await seedCarts();
