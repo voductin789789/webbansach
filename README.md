@@ -336,6 +336,11 @@ Giỏ giữa các tab cùng tài khoản cần được làm mới để thấy 
 
   Mở `http://127.0.0.1:8080` và kiểm tra `/api/health`, `/api/ready`, tải lại route SPA và ảnh bìa. Backend chạy với quyền người dùng `node` trong container. Với thư mục ảnh gắn từ host, cấp quyền ghi cho tài khoản chạy Backend và giữ thư mục gốc ảnh ngoài vùng ghi do người dùng khác kiểm soát.
 
+### Bản demo Frontend trên GitHub Pages
+
+- Workflow `.github/workflows/deploy-pages-preview.yml` build và publish Frontend khi push nhánh `feat/backend-frontend`. Ứng dụng dùng base path `/webbansach/` và tạo `404.html` để tải lại các route SPA.
+- GitHub Pages chỉ phục vụ tệp tĩnh. Dữ liệu cần API, đăng nhập, đơn hàng và trang admin cần Backend cùng database được triển khai riêng; đặt biến repository `VITE_API_URL` để kết nối API công khai.
+
 ### Dashboard, tác giả, người dùng và cấu hình nghiệp vụ
 
 - Dashboard tổng hợp tất cả đơn tại MySQL. **Giá trị đã giao** gồm mọi đơn `DELIVERED`. **COD đã thực thu** chỉ gồm đơn COD `PAID` có thời điểm xác nhận thu tiền. Đơn hủy bị loại khỏi doanh thu. Giá trị lịch sử có cờ `PAID` nhưng thiếu xác nhận COD được hiển thị riêng.
