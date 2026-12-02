@@ -1,0 +1,119 @@
+{
+  "wrongCoverSlugs": [
+    "deep-learning-tang-cac-mo-hinh-sau",
+    "building-microservices-thiet-ke-he-thong",
+    "the-devops-handbook",
+    "the-kubernetes-book",
+    "refactoring-improving-design-existing-code",
+    "dont-make-me-think-steve-krug",
+    "giao-trinh-cau-truc-du-lieu-va-thuat-toan",
+    "giao-trinh-co-so-du-lieu-uit",
+    "giao-trinh-co-so-du-lieu-uit-bia-moi",
+    "software-testing-kiem-thu-phan-mem",
+    "behind-the-cloud-bi-mat-dien-toan-dam-may",
+    "tai-lieu-dao-tao-hacker-mu-trang-athena",
+    "an-ninh-mang-va-an-toan-he-thong",
+    "giao-trinh-nhap-mon-tri-tue-nhan-tao",
+    "eloquent-javascript-third-edition",
+    "beginning-flutter-hands-on-guide",
+    "redux-va-reactjs-qua-bai-tap-thuc-hanh",
+    "lap-trinh-huong-doi-tuong-oop",
+    "phan-tich-du-lieu-voi-r-nguyen-van-tuan",
+    "huong-dan-lap-trinh-thuc-hanh-can-ban",
+    "hoc-may-va-ai-ung-dung"
+  ],
+  "unconfirmedDuplicateSlugs": [
+    "noi-chuyen-la-ban-nang-ban-bia-khac",
+    "hieu-ve-trai-tim-tam-ly",
+    "dam-bi-ghet-tam-ly",
+    "thao-tung-tam-ly-shannon-thomas",
+    "sapiens-luoc-su-loai-nguoi-lich-su",
+    "sung-vi-trung-va-thep-lich-su",
+    "cho-toi-xin-mot-ve-di-tuoi-tho-bia-khac",
+    "cho-toi-xin-mot-ve-di-tuoi-tho-bia-dac-biet"
+  ],
+  "publishers": {
+    "clean-architecture-with-python": "Packt Publishing",
+    "storytelling-with-data": "Wiley",
+    "javascript-the-definitive-guide": "O’Reilly Media",
+    "the-non-designers-design-book": "NXB Trẻ",
+    "english-file-beginner-students-book-fourth-edition": "Oxford University Press",
+    "academic-vocabulary-in-use": "Cambridge University Press",
+    "designing-data-intensive-applications": "O’Reilly Media",
+    "blockchain-co-ban": "NXB Dân Trí",
+    "cho-toi-xin-mot-ve-di-tuoi-tho": "NXB Trẻ",
+    "co-gai-den-tu-hom-qua": "NXB Trẻ",
+    "giet-con-chim-nhai": "NXB Văn Học",
+    "chiec-la-cuoi-cung": "NXB Văn Học"
+  },
+  "editions": {
+    "clean-architecture-with-python": {
+      "isbn": "9781836642893",
+      "publicationYear": 2025,
+      "pages": 362,
+      "source": "https://www.packtpub.com/en-us/product/clean-architecture-with-python-9781836642893?type=premium",
+      "description": "Sam Keen trình bày cách tổ chức ứng dụng Python để cô lập quy tắc nghiệp vụ khỏi hạ tầng, dùng các ví dụ về kiến trúc sạch và thiết kế hướng miền."
+    },
+    "storytelling-with-data": {
+      "isbn": "9781119002253",
+      "publicationYear": 2015,
+      "pages": 288,
+      "source": "https://www.wiley.com/en-ca/storytelling-with-data-a-data-visualization-guide-for-business-professionals-p-9781119002253",
+      "description": "Cole Nussbaumer Knaflic hướng dẫn chọn biểu đồ, lược bỏ chi tiết gây nhiễu và làm nổi bật thông điệp cần truyền đạt bằng dữ liệu."
+    },
+    "javascript-the-definitive-guide": {
+      "isbn": "9781491952023",
+      "publicationYear": 2020,
+      "pages": 704,
+      "source": "https://www.oreilly.com/library/view/javascript-the-definitive/9781491952016/copyright-page01.html",
+      "pageCountSource": "https://ingramacademic.com/products/javascript-the-definitive-guide-9781491952023",
+      "description": "Ấn bản tiếng Anh thứ bảy của David Flanagan bao quát JavaScript đến phiên bản 2020, gồm mô-đun, trình lặp, Promise, async/await, API trình duyệt và Node.js."
+    },
+    "the-non-designers-design-book": {
+      "isbn": "9786041222601",
+      "publicationYear": 2023,
+      "pages": 256,
+      "source": "https://thuvien.donga.edu.vn/sach/thong-tin?id=31938",
+      "pageCountSource": "https://www.emiclib.com/Item/ItemDetail/750016",
+      "description": "Robin Williams giới thiệu các nguyên tắc bố cục và sắp chữ qua ví dụ và bài tập dành cho người mới học thiết kế."
+    },
+    "english-file-beginner-students-book-fourth-edition": {
+      "isbn": "9780194029803",
+      "source": "https://www.oup.com.au/books/english-language-teaching/adult-courses/9780194029803",
+      "description": "Giáo trình tiếng Anh trình độ A1, ấn bản thứ tư, kết hợp sách học với nội dung luyện tập trực tuyến. Đây là bản Student’s Book."
+    },
+    "academic-vocabulary-in-use": {
+      "isbn": "9780521689397",
+      "publicationYear": 2008,
+      "pages": 176,
+      "cover": "/uploads/covers/ngoai-ngu-american-english-file-starter-multi-pack-b.jpg",
+      "source": "https://assets.cambridge.org/97805216/89397/frontmatter/9780521689397_frontmatter.pdf#page=2",
+      "pageCountSource": "https://library.britishcouncil.org/cgi-bin/koha/opac-detail.pl?biblionumber=101",
+      "description": "Michael McCarthy và Felicity O’Dell trình bày từ vựng tiếng Anh học thuật trong 50 bài. Sách dùng cho tự học hoặc học trên lớp, với phần giải thích và bài luyện tập."
+    },
+    "blockchain-co-ban": {
+      "isbn": "9786044743561",
+      "publicationYear": 2023,
+      "pages": 373,
+      "source": "https://library.fpt.edu.vn/SearchBook/Detail?detail_id=19612"
+    }
+  },
+  "workSources": {
+    "cho-toi-xin-mot-ve-di-tuoi-tho": "https://www.nxbtre.com.vn/sach/cho-toi-xin-mot-ve-di-tuoi-tho-157165.html",
+    "co-gai-den-tu-hom-qua": "https://www.nxbtre.com.vn/sach/co-gai-den-tu-hom-qua-truyen-dai-146382.html",
+    "giet-con-chim-nhai": "https://nhanam.vn/gioi-thieu",
+    "chiec-la-cuoi-cung": "https://nxbvanhoc.com.vn/chiec-la-cuoi-cung-1",
+    "machine-learning-co-ban": "https://machinelearningcoban.com/about/",
+    "blockchain-co-ban": "https://library.fpt.edu.vn/SearchBook/Detail?detail_id=19612",
+    "designing-data-intensive-applications": "https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/",
+    "atomic-habits-james-clear-kns": "https://www.penguinrandomhouse.com/articles/atomic-habits-excerpt/",
+    "7-thoi-quen-hieu-qua-covey": "https://pacebooks.pace.edu.vn/pace-books/chi-tiet/1327/7-thoi-quen-hieu-qua/24",
+    "suc-manh-cua-thoi-quen-charles": "https://www.penguinrandomhouse.com/books/202855/the-power-of-habit-by-charles-duhigg/",
+    "dam-bi-ghet-kns": "https://nhanam.vn/dam-bi-ghet-tb-119-000-1",
+    "tu-duy-nhanh-va-cham": "https://www.penguinrandomhouse.com/books/89308/thinking-fast-and-slow-by-daniel-kahneman/",
+    "sapiens-luoc-su-loai-nguoi": "https://www.ynharari.com/book/sapiens/",
+    "homo-deus-luoc-su-tuong-lai": "https://www.ynharari.com/book/homo-deus/",
+    "su-im-lang-cua-bay-cuu": "https://us.macmillan.com/books/9781250048097/thesilenceofthelambs/",
+    "con-chim-xanh-biec-bay-ve": "https://www.nxbtre.com.vn/sach/con-chim-xanh-biec-bay-ve-95618.html"
+  }
+}

@@ -1,87 +1,52 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Book, Category, Order } from '../../types';
-import { getBooks, getCategories } from '../../api/catalog';
-import { getAdminOrders } from '../../api/orders';
-import { getApiErrorMessage } from '../../api/response';
-import { formatVND } from '../../types/formatVND';
-import Badge from '../../components/ui/Badge';
-import { BookOpen, FolderTree, ShoppingBag, ArrowRight } from 'lucide-react';
-import Button from '../../components/ui/Button';
-import Spinner from '../../components/ui/Spinner';
-
-const AdminDashboard: React.FC = () => {
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [books, setBooks] = useState<Book[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [orderCount, setOrderCount] = useState(0);
-  const [bookCount, setBookCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([getAdminOrders(1, 5), getBooks({ page: 1, limit: 5 }), getCategories()])
-      .then(([orderResult, bookResult, categoryResult]) => {
-        if (!active) return;
-        setOrders(orderResult.orders);
-        setOrderCount(orderResult.pagination?.total ?? orderResult.orders.length);
-        setBooks(bookResult.books);
-        setBookCount(bookResult.total);
-        setCategories(categoryResult);
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(getApiErrorMessage(reason, 'Không tải được dữ liệu dashboard.'));
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
-
-  const stats = [
-    { title: 'Tổng số đơn hàng', value: `${orderCount}`, icon: <ShoppingBag size={24} color="#3B82F6" />, bg: '#EFF6FF' },
-    { title: 'Tổng đầu sách', value: `${bookCount}`, icon: <BookOpen size={24} color="#F59E0B" />, bg: '#FFFBEB' },
-    { title: 'Danh mục', value: `${categories.length}`, icon: <FolderTree size={24} color="#8B5CF6" />, bg: '#F5F3FF' },
-  ];
-
-  if (loading) return <div style={{ padding: '48px', textAlign: 'center' }}><Spinner size="lg" /></div>;
-  if (error) return <p role="alert" style={{ color: '#B91C1C' }}>{error}</p>;
-
-  return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '28px', flexWrap: 'wrap', gap: '16px' }}>
-        <div><h1 style={{ color: '#2C3E50', margin: 0 }}>Tổng quan hệ thống</h1><p style={{ color: '#64748B' }}>Số liệu hiện tại từ API.</p></div>
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <Link to="/admin/categories"><Button variant="secondary">Quản lý danh mục</Button></Link>
-          <Link to="/admin/books"><Button>Quản lý sách</Button></Link>
-        </div>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '18px', marginBottom: '26px' }}>
-        {stats.map((stat) => (
-          <div key={stat.title} style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div><span style={{ color: '#64748B', fontSize: '13px' }}>{stat.title}</span><strong style={{ display: 'block', marginTop: '8px', color: '#2C3E50', fontSize: '24px' }}>{stat.value}</strong></div>
-            <span style={{ padding: '12px', borderRadius: '12px', background: stat.bg }}>{stat.icon}</span>
-          </div>
-        ))}
-      </div>
-      <section style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '10px', overflowX: 'auto' }}>
-        <div style={{ padding: '18px', display: 'flex', justifyContent: 'space-between' }}>
-          <h2 style={{ fontSize: '17px', color: '#2C3E50', margin: 0 }}>Đơn hàng gần đây</h2>
-          <Link to="/admin/orders" style={{ color: '#E74C3C' }}>Tất cả đơn hàng <ArrowRight size={14} /></Link>
-        </div>
-        {orders.length === 0 ? <p style={{ padding: '18px', color: '#64748B' }}>Chưa có đơn hàng.</p> : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
-            <thead><tr style={{ background: '#F8FAFC', color: '#64748B' }}><th style={{ padding: '12px 18px' }}>Mã đơn</th><th style={{ padding: '12px 18px' }}>Người nhận</th><th style={{ padding: '12px 18px' }}>Tổng tiền</th><th style={{ padding: '12px 18px' }}>Trạng thái</th></tr></thead>
-            <tbody>{orders.map((order) => <tr key={order.id} style={{ borderTop: '1px solid #F1F5F9' }}>
-              <td style={{ padding: '13px 18px', fontWeight: 700 }}>{order.orderCode}</td><td style={{ padding: '13px 18px' }}>{order.recipientName}</td><td style={{ padding: '13px 18px', color: '#E74C3C', fontWeight: 700 }}>{formatVND(order.totalPrice)}</td><td style={{ padding: '13px 18px' }}><Badge status={order.status} /></td>
-            </tr>)}</tbody>
-          </table>
-        )}
-      </section>
-      <div style={{ marginTop: '20px' }}>
-        <Link to="/admin/books">Sách gần đây ({books.length}) →</Link>
-      </div>
-    </div>
-  );
+import React, {useEffect,useState} from 'react';
+import {Link} from 'react-router-dom';
+import {BookOpen, Layers3, ShoppingBag, Wallet, ArrowUpRight, PackageCheck, Clock3, Truck, RefreshCw} from 'lucide-react';
+import {api} from '../../api/httpClient';
+import {formatLedgerVND, formatOrderVND} from '../../types/formatVND';
+import {ApiEnvelope} from '../../api/bookApi';
+import {labels,validStatus,displayDate} from '../../components/orders/orderTracking';
+import './AdminDashboard.css';
+interface Order {id:number;orderCode:string;orderStatus:string;totalPrice:number;totalPriceExact?:string|null;createdAt?:string;recipientName?:string}
+interface Stats {
+ books:number; categories:number; orders:number; users:number; stock:number;
+ deliveredValue:string; collectedRevenue:string; historicalPaidValue:string;
+ orderStatuses:Record<'PENDING'|'PROCESSING'|'SHIPPED'|'DELIVERED'|'CANCELLED',number>;
+ codStatuses:Record<'PAID'|'UNPAID'|'FAILED',number>;
+ recent:Order[];
+}
+const initial:Stats = {
+ books:0,categories:0,orders:0,users:0,stock:0,deliveredValue:'0',collectedRevenue:'0',historicalPaidValue:'0',
+ orderStatuses:{PENDING:0,PROCESSING:0,SHIPPED:0,DELIVERED:0,CANCELLED:0},
+ codStatuses:{PAID:0,UNPAID:0,FAILED:0},recent:[],
 };
-
-export default AdminDashboard;
+export default function AdminDashboard(){
+ const [data,setData]=useState<Stats>(initial),[error,setError]=useState(''),[loading,setLoading]=useState(true);
+ const orders = data.recent;
+ async function load(){setLoading(true);setError('');try{
+  const {data:response}=await api.get<ApiEnvelope<Stats>>('/admin/dashboard');
+  setData(response.data);
+ }catch{setError('Không thể tải thống kê. Hãy kiểm tra Backend, MySQL và phiên Admin.')}finally{setLoading(false)}}
+ useEffect(()=>{void load()},[]);
+ const kpis=[{name:'Tổng đầu sách',value:data.books.toLocaleString('vi-VN'),icon:BookOpen,tone:'navy',href:'/admin/books'},{name:'Danh mục',value:String(data.categories),icon:Layers3,tone:'blue',href:'/admin/categories'},{name:'Tổng đơn hàng',value:data.orders.toLocaleString('vi-VN'),icon:ShoppingBag,tone:'orange',href:'/admin/orders'},{name:'COD đã thực thu',value:formatLedgerVND(data.collectedRevenue),icon:Wallet,tone:'green',href:'/admin/orders'}];
+ return <div className="admin-dashboard">
+  <div className="admin-dashboard-heading"><div><span className="admin-eyebrow">BOOKSTORE / QUẢN TRỊ</span><h1>Tổng quan cửa hàng</h1><p>Theo dõi hoạt động và quản lý công việc trong ngày.</p></div><button type="button" className="admin-refresh" onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>{loading?'Đang tải...':'Làm mới'}</button></div>
+  {error&&<div className="admin-error" role="alert">{error}</div>}
+  <div className="admin-kpi-grid">{kpis.map(({name,value,icon:Icon,tone,href})=><Link className="admin-kpi" to={href} key={name}><div className={`admin-kpi-icon ${tone}`}><Icon size={23}/></div><span className="admin-kpi-name">{name}</span><strong>{loading?'…':value}</strong><span className="admin-kpi-foot">Xem chi tiết <ArrowUpRight size={15}/></span></Link>)}</div>
+  <div className="admin-dashboard-columns"><section className="admin-surface"><div className="admin-section-heading"><div><h2>Đơn hàng gần đây</h2><p>Trạng thái được đồng bộ từ cơ sở dữ liệu</p></div><Link to="/admin/orders">Xem tất cả <ArrowUpRight size={16}/></Link></div><div className="admin-table-scroll"><table className="admin-recent-table"><thead><tr><th>Mã đơn hàng</th><th>Ngày đặt</th><th>Trạng thái</th><th className="align-right">Giá trị</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><Link to="/admin/orders" title={o.orderCode}>{o.orderCode.length>21?o.orderCode.slice(0,18)+'…':o.orderCode}</Link></td><td>{displayDate(o.createdAt)}</td><td><span className={`admin-status-pill status-${o.orderStatus.toLowerCase()}`}>{validStatus(o.orderStatus)?labels[o.orderStatus]:o.orderStatus}</span></td><td className="align-right">{formatOrderVND(o.totalPrice,o.totalPriceExact)}</td></tr>)}{!loading&&!orders.length&&<tr><td colSpan={4} className="admin-empty">Chưa có đơn hàng nào trong hệ thống.</td></tr>}</tbody></table></div></section>
+  <aside className="admin-side-stack"><section className="admin-surface admin-workbox"><h2>Cần xử lý</h2><p className="admin-subtitle">Số đơn theo trạng thái trên toàn hệ thống</p><Link to="/admin/orders"><span className="admin-work-icon amber"><Clock3 size={20}/></span><span>Chờ xác nhận</span><strong>{data.orderStatuses.PENDING}</strong></Link><Link to="/admin/orders"><span className="admin-work-icon blue"><PackageCheck size={20}/></span><span>Đang chuẩn bị</span><strong>{data.orderStatuses.PROCESSING}</strong></Link><Link to="/admin/orders"><span className="admin-work-icon mint"><Truck size={20}/></span><span>Đang giao hàng</span><strong>{data.orderStatuses.SHIPPED}</strong></Link></section><section className="admin-helpbox"><strong>Quản lý cửa hàng thuận tiện hơn</strong><p>Cập nhật sách, tồn kho và xử lý đơn hàng ngay trong bảng quản trị.</p><Link to="/admin/books">Quản lý sách <ArrowUpRight size={15}/></Link></section></aside></div>
+  <section className="admin-surface admin-workbox">
+    <h2>Giao hàng và thanh toán</h2>
+    <dl>
+      <dt>Đã giao</dt><dd>{data.orderStatuses.DELIVERED}</dd>
+      <dt>Đã hủy</dt><dd>{data.orderStatuses.CANCELLED}</dd>
+      <dt>Giá trị đơn đã giao</dt><dd>{formatLedgerVND(data.deliveredValue)}</dd>
+      <dt>COD đã thanh toán</dt><dd>{data.codStatuses.PAID}</dd>
+      <dt>COD chưa thanh toán</dt><dd>{data.codStatuses.UNPAID}</dd>
+      <dt>COD thanh toán thất bại</dt><dd>{data.codStatuses.FAILED}</dd>
+      <dt>Giá trị PAID lịch sử thiếu xác nhận thu COD</dt><dd>{formatLedgerVND(data.historicalPaidValue)}</dd>
+      <dt>Số cuốn tồn kho</dt><dd>{data.stock}</dd>
+      <dt>Người dùng</dt><dd>{data.users}</dd>
+    </dl>
+  </section>
+ </div>
+}

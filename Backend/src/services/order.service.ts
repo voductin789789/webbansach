@@ -1,12 +1,11 @@
 
-import type { Prisma, PrismaClient } from '@prisma/client';
 import prisma from '../config/prisma';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { HttpError } from '../utils/httpError';
-import { canCancelOrder, getNextOrderStatus } from './order.policy';
-import type { ForwardOrderStatus, OrderStatus } from './order.policy';
-import type { UserRole } from '../types';
-import { config } from '../config/env';
+import { maxVnd, quotedPrice } from '../utils/money';
+import { increaseStock, recordStock } from './stock.service';
+import { checkoutAmounts } from './commerce.service';
 
 // =====================================================
 // TYPES
@@ -15,33 +14,57 @@ import { config } from '../config/env';
 export interface CreateOrderItemInput {
   bookId: number;
   quantity: number;
+  expectedUnitPrice: number;
 }
 
 export interface CreateOrderInput {
+  voucherCode?: string;
+  expectedTotal?: string;
   recipientName: string;
   recipientPhone: string;
   shippingAddress: string;
-  paymentMethod?: 'COD' | 'VNPAY' | 'MOMO' | 'BANKING' | 'CARD';
-  couponCode?: string;
-  shippingProvince?: string;
+  paymentMethod?: 'COD';
   note?: string;
+  clientRequestId?: string;
+  checkoutSource?: 'CART' | 'BUY_NOW';
   items: CreateOrderItemInput[];
 }
 
-// Khai báo kiểu dữ liệu sách cần dùng trong Service
-interface BookRow {
-  id: number;
-  title: string;
-  price: number;
-  discountPrice: number | null;
-  stock: number;
-  weightGrams: number | null;
-}
+type OrderStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SHIPPED'
+  | 'DELIVERED'
+  | 'CANCELLED';
 
 interface OrderItemData {
   bookId: number;
   quantity: number;
   price: number;
+  priceExact: Prisma.Decimal;
+}
+
+// Tạo lỗi nghiệp vụ
+function createHttpError(
+  message: string,
+  statusCode: number
+): Error {
+  return new HttpError(statusCode, message);
+}
+
+export class OrderPriceChanged extends HttpError {
+  constructor() {
+    super(409, 'Giá sách đã thay đổi. Vui lòng xác nhận lại.', 'PRICE_CHANGED');
+  }
+}
+
+function orderFingerprint(order: Pick<CreateOrderInput, 'recipientName' | 'recipientPhone' | 'shippingAddress' | 'note' | 'checkoutSource' | 'voucherCode' | 'expectedTotal'>, items: CreateOrderItemInput[]) {
+  return createHash('sha256').update(JSON.stringify([
+    order.recipientName, order.recipientPhone, order.shippingAddress, order.note ?? '',
+    items.map(({ bookId, quantity, expectedUnitPrice }) => [bookId, quantity, expectedUnitPrice]),
+    ...(order.checkoutSource === 'BUY_NOW' ? ['BUY_NOW'] : []),
+    ...(order.voucherCode || order.expectedTotal ? [{ voucherCode: order.voucherCode, expectedTotal: order.expectedTotal }] : []),
+  ])).digest('hex');
 }
 
 // =====================================================
@@ -49,101 +72,6 @@ interface OrderItemData {
 // =====================================================
 
 export class OrderService {
-  constructor(private readonly database: PrismaClient = prisma) {}
-
-  private async buildQuote(
-    transaction: Prisma.TransactionClient,
-    items: CreateOrderItemInput[],
-    shippingProvince = '',
-    couponCode?: string
-  ) {
-    const quantityByBook = new Map<number, number>();
-    for (const item of items) {
-      if (!Number.isSafeInteger(item.bookId) || item.bookId <= 0 ||
-          !Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
-        throw new HttpError(400, 'Thông tin sản phẩm không hợp lệ');
-      }
-      const quantity = (quantityByBook.get(item.bookId) ?? 0) + item.quantity;
-      if (!Number.isSafeInteger(quantity)) throw new HttpError(400, 'Số lượng sách vượt giới hạn cho phép');
-      quantityByBook.set(item.bookId, quantity);
-    }
-
-    const books = await transaction.book.findMany({
-      where: { id: { in: Array.from(quantityByBook.keys()) } },
-      select: { id: true, title: true, price: true, discountPrice: true, stock: true, weightGrams: true },
-    });
-    if (books.length !== quantityByBook.size) throw new HttpError(404, 'Một số sách không tồn tại');
-
-    let subtotalPrice = 0;
-    let shippingWeightGrams = 0;
-    for (const book of books) {
-      const quantity = quantityByBook.get(book.id)!;
-      if (book.stock < quantity) throw new HttpError(409, `Sách "${book.title}" không đủ tồn kho`);
-      subtotalPrice += (book.discountPrice ?? book.price) * quantity;
-      shippingWeightGrams += (book.weightGrams ?? 350) * quantity;
-    }
-
-    const normalizedProvince = shippingProvince
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-    const baseShipping = normalizedProvince.includes('ho chi minh')
-      ? 20000
-      : normalizedProvince.includes('ha noi')
-        ? 25000
-        : 35000;
-    const shippingFee = baseShipping + Math.ceil(Math.max(0, shippingWeightGrams - 500) / 500) * 5000;
-
-    let discountAmount = 0;
-    let finalShippingFee = shippingFee;
-    let couponId: number | undefined;
-    let normalizedCouponCode: string | undefined;
-    if (couponCode) {
-      const coupon = await transaction.coupon.findUnique({
-        where: { code: couponCode.trim().toUpperCase() },
-      });
-      const now = new Date();
-      if (!coupon || !coupon.active ||
-          (coupon.startsAt && coupon.startsAt > now) ||
-          (coupon.expiresAt && coupon.expiresAt < now) ||
-          (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit)) {
-        throw new HttpError(400, 'Mã giảm giá không hợp lệ hoặc đã hết hạn');
-      }
-      if (subtotalPrice < coupon.minimumOrder) {
-        throw new HttpError(400, `Đơn hàng chưa đạt giá trị tối thiểu ${coupon.minimumOrder}`);
-      }
-      couponId = coupon.id;
-      normalizedCouponCode = coupon.code;
-      if (coupon.type === 'FREE_SHIPPING') {
-        finalShippingFee = 0;
-      } else {
-        discountAmount = coupon.type === 'PERCENT'
-          ? subtotalPrice * Math.min(coupon.value, 100) / 100
-          : Math.min(subtotalPrice, coupon.value);
-        if (coupon.maximumDiscount !== null) {
-          discountAmount = Math.min(discountAmount, coupon.maximumDiscount);
-        }
-      }
-    }
-
-    return {
-      items: Array.from(quantityByBook, ([bookId, quantity]) => ({ bookId, quantity })),
-      books,
-      subtotalPrice,
-      shippingWeightGrams,
-      shippingFee: finalShippingFee,
-      discountAmount,
-      totalPrice: Math.max(0, subtotalPrice - discountAmount + finalShippingFee),
-      couponId,
-      couponCode: normalizedCouponCode,
-    };
-  }
-
-  async quoteOrder(data: Pick<CreateOrderInput, 'items' | 'couponCode' | 'shippingProvince'>) {
-    return this.database.$transaction((transaction) =>
-      this.buildQuote(transaction, data.items, data.shippingProvince, data.couponCode)
-    );
-  }
 
   // ===================================================
   // 1. TẠO ĐƠN HÀNG
@@ -152,26 +80,126 @@ export class OrderService {
   async createOrder(userId: number, data: CreateOrderInput) {
 
     if (!data.items || data.items.length === 0) {
-      throw new HttpError(400, 'Đơn hàng phải có ít nhất một sản phẩm');
+      throw createHttpError(
+        'Đơn hàng phải có ít nhất một sản phẩm',
+        400
+      );
     }
+
+    // Gộp những sách có cùng bookId
+    const itemMap = new Map<number, CreateOrderItemInput>();
+
+    for (const item of data.items) {
+
+      if (
+        !Number.isSafeInteger(item.bookId) ||
+        item.bookId <= 0 ||
+        !Number.isSafeInteger(item.quantity) ||
+        item.quantity <= 0
+      ) {
+        throw createHttpError(
+          'Thông tin sản phẩm không hợp lệ',
+          400
+        );
+      }
+
+      const previous = itemMap.get(item.bookId);
+      if (previous && previous.expectedUnitPrice !== item.expectedUnitPrice) {
+        throw createHttpError('Giá đã xác nhận của cùng một sách phải giống nhau', 400);
+      }
+      const newQuantity = (previous?.quantity ?? 0) + item.quantity;
+
+      if (newQuantity > 2_147_483_647) {
+        throw createHttpError(
+          'Số lượng sách vượt giới hạn cho phép',
+          400
+        );
+      }
+
+      itemMap.set(item.bookId, { ...item, quantity: newQuantity });
+    }
+
+    const items = [...itemMap.values()].sort((a, b) => a.bookId - b.bookId);
+
+    const bookIds = items.map(item => item.bookId);
 
     const orderCode = `ORD-${randomUUID()}`;
 
     // Transaction đảm bảo tất cả thành công hoặc rollback
-    const order = await this.database.$transaction(
+    return prisma.$transaction(
       async (tx) => {
+        const requestHash = data.clientRequestId ? orderFingerprint(data, items) : undefined;
+        if (data.clientRequestId) {
+          // Serialize keyed requests for this account before looking up orders or touching stock.
+          await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+          const existing = await tx.order.findUnique({
+            where: { userId_clientRequestId: { userId, clientRequestId: data.clientRequestId } },
+            include: { items: { include: { book: true }, orderBy: { bookId: 'asc' } } },
+          });
+          if (existing) {
+            const originalHash = existing.requestHash ?? orderFingerprint(
+              { ...existing, note: existing.note ?? undefined, voucherCode: existing.voucherCode ?? undefined },
+              existing.items.map(({ bookId, quantity, price }) => ({ bookId, quantity, expectedUnitPrice: price })),
+            );
+            if (existing.paymentMethod !== 'COD' || originalHash !== requestHash) {
+              throw createHttpError('Khóa yêu cầu đã được dùng cho nội dung khác', 409);
+            }
+            return existing;
+          }
+        }
 
-        const quote = await this.buildQuote(tx, data.items, data.shippingProvince, data.couponCode);
-        const bookMap = new Map<number, BookRow>(quote.books.map((book) => [book.id, book]));
+        // Keep prices stable until the order commits. Acquire book locks in ID order.
+        await tx.$queryRaw`SELECT id FROM books WHERE id IN (${Prisma.join(bookIds)}) ORDER BY id FOR UPDATE`;
+
+        // Lấy sách từ MySQL
+        const books = await tx.book.findMany({
+          where: {
+            id: {
+              in: bookIds
+            }
+          }
+        });
+
+        if (books.length !== bookIds.length) {
+          throw createHttpError(
+            'Một số sách không tồn tại',
+            404
+          );
+        }
+
+        const bookMap = new Map(books.map((book) => [book.id, book]));
+        if (books.some(book => !book.isActive)) throw createHttpError('Một số sách hiện không còn mở bán', 409);
+        const categoryIds = [...new Set(books.map(book => book.categoryId))];
+        const activeCategories = await tx.$queryRaw<{ id: number }[]>`
+          SELECT id FROM categories WHERE id IN (${Prisma.join(categoryIds)}) AND isActive = true FOR SHARE
+        `;
+        if (activeCategories.length !== categoryIds.length) {
+          throw createHttpError('Một số sách hiện không còn mở bán', 409);
+        }
+
+        let totalPrice = new Prisma.Decimal(0);
+
         const orderItemsData: OrderItemData[] = [];
 
-        for (const item of quote.items) {
-          const book = bookMap.get(item.bookId);
-          if (!book) throw new HttpError(404, `Không tìm thấy sách ID ${item.bookId}`);
+        // Kiểm tra và giảm tồn kho
+        for (const item of items) {
 
+          const book = bookMap.get(item.bookId);
+
+          if (!book) {
+            throw createHttpError(
+              `Không tìm thấy sách ID ${item.bookId}`,
+              404
+            );
+          }
+          const unitPrice = quotedPrice(book.discountPrice ?? book.price);
+          if (!unitPrice.equals(item.expectedUnitPrice.toString())) throw new OrderPriceChanged();
+
+          // Kiểm tra số lượng ngay lúc cập nhật
           const result = await tx.book.updateMany({
             where: {
               id: item.bookId,
+              stockVersion: { lt: 2_147_483_647 },
               stock: {
                 gte: item.quantity
               }
@@ -179,39 +207,62 @@ export class OrderService {
             data: {
               stock: {
                 decrement: item.quantity
-              }
+              },
+              stockVersion: { increment: 1 },
             }
           });
 
           if (result.count !== 1) {
-            throw new HttpError(409, `Sách "${book.title}" không đủ tồn kho`);
+            throw createHttpError(
+              `Sách "${book.title}" không đủ tồn kho`,
+              409
+            );
           }
 
-          const unitPrice = book.discountPrice ?? book.price;
+          totalPrice = totalPrice.plus(unitPrice.times(item.quantity));
+          if (totalPrice.greaterThan(maxVnd)) throw new HttpError(422, 'Tổng tiền vượt giới hạn hỗ trợ.');
+
           orderItemsData.push({
             bookId: item.bookId,
             quantity: item.quantity,
-            price: unitPrice
+            price: unitPrice.toNumber(),
+            priceExact: unitPrice,
           });
         }
 
+        // Tạo đơn hàng và chi tiết đơn
+        const amounts = await checkoutAmounts(tx, totalPrice, userId, data.voucherCode, true);
+        if (data.expectedTotal !== undefined && !amounts.total.equals(data.expectedTotal)) {
+          throw new HttpError(409, 'Tổng thanh toán đã thay đổi. Vui lòng xác nhận lại.', 'QUOTE_CHANGED');
+        }
         const newOrder = await tx.order.create({
           data: {
             orderCode,
+            clientRequestId: data.clientRequestId,
+            requestHash,
             userId,
             recipientName: data.recipientName,
             recipientPhone: data.recipientPhone,
             shippingAddress: data.shippingAddress,
             paymentMethod: data.paymentMethod ?? 'COD',
-            subtotalPrice: quote.subtotalPrice,
-            shippingFee: quote.shippingFee,
-            discountAmount: quote.discountAmount,
-            shippingWeightGrams: quote.shippingWeightGrams,
-            totalPrice: quote.totalPrice,
-            couponId: quote.couponId,
+            totalPrice: amounts.total.toNumber(),
+            totalPriceExact: amounts.total,
+            subtotalExact: amounts.subtotal,
+            shippingFee: amounts.shippingFee,
+            voucherDiscount: amounts.voucherDiscount,
+            voucherId: amounts.voucherId,
+            voucherCode: data.voucherCode,
             note: data.note,
             items: {
               create: orderItemsData
+            },
+            statusHistory: {
+              create: {
+                toStatus: 'PENDING',
+                changedById: userId,
+                changedByRole: 'CUSTOMER',
+                note: 'Khách hàng đặt hàng thành công'
+              }
             }
           },
           include: {
@@ -223,82 +274,50 @@ export class OrderService {
           }
         });
 
-        for (const orderItem of newOrder.items) {
-          let remaining = orderItem.quantity;
-          const batches = await tx.inventoryBatch.findMany({
-            where: { bookId: orderItem.bookId, remainingQuantity: { gt: 0 } },
-            orderBy: { receivedAt: 'asc' },
-            select: { id: true, remainingQuantity: true },
-          });
-          for (const batch of batches) {
-            if (remaining === 0) break;
-            const allocated = Math.min(remaining, batch.remainingQuantity);
-            const result = await tx.inventoryBatch.updateMany({
-              where: { id: batch.id, remainingQuantity: { gte: allocated } },
-              data: { remainingQuantity: { decrement: allocated } },
-            });
-            if (result.count !== 1) {
-              throw new HttpError(409, 'Tồn kho theo lô vừa thay đổi; vui lòng thử lại');
-            }
-            await tx.inventoryAllocation.create({
-              data: { batchId: batch.id, orderItemId: orderItem.id, quantity: allocated },
-            });
-            remaining -= allocated;
-          }
+        // Mua ngay không điều chỉnh giỏ, kể cả khi sách đã nằm trong giỏ.
+        for (const item of newOrder.items) {
+          await recordStock(tx, item.book, 'SALE', -item.quantity, userId, newOrder.id);
         }
-
-        if (quote.couponId) {
-          const coupon = await tx.coupon.findUniqueOrThrow({ where: { id: quote.couponId } });
-          const result = await tx.coupon.updateMany({
-            where: {
-              id: coupon.id,
-              ...(coupon.usageLimit !== null ? { usedCount: { lt: coupon.usageLimit } } : {}),
-            },
-            data: { usedCount: { increment: 1 } },
-          });
-          if (result.count !== 1) throw new HttpError(409, 'Mã giảm giá vừa được sử dụng hết');
-        }
-
-        const customer = await tx.user.findUnique({
-          where: { id: userId },
-          select: { email: true },
-        });
-        if (customer) {
-          const summary = orderItemsData.map((item) => {
-            const book = bookMap.get(item.bookId)!;
-            return `${book.title} x ${item.quantity}`;
-          }).join('\n');
-          await tx.emailOutbox.create({
-            data: {
-              recipient: customer.email,
-              subject: `Xác nhận đơn hàng ${orderCode}`,
-              body: `${summary}\nTạm tính: ${quote.subtotalPrice}\nPhí vận chuyển: ${quote.shippingFee}\nGiảm giá: ${quote.discountAmount}\nTổng thanh toán: ${quote.totalPrice}`,
-            },
-          });
-        }
-
-        const userCart = await tx.cart.findUnique({
-          where: {
-            userId
-          }
-        });
-
+        const userCart = data.checkoutSource === 'BUY_NOW' ? null : await tx.cart.findUnique({ where: { userId } });
         if (userCart) {
-          await tx.cartItem.deleteMany({
-            where: {
-              cartId: userCart.id,
-              bookId: {
-                in: quote.items.map((item) => item.bookId)
-              }
+          // Read the current quantities under a write lock so another tab cannot remove
+          // or change a line between the availability check and the cart adjustment.
+          const entries = await tx.$queryRaw<{ id: number; bookId: number; quantity: number }[]>`
+            SELECT id, bookId, quantity FROM cart_items
+            WHERE cartId = ${userCart.id} AND bookId IN (${Prisma.join(bookIds)})
+            ORDER BY bookId FOR UPDATE
+          `;
+          for (const entry of entries) {
+            const quantity = itemMap.get(entry.bookId)!.quantity;
+            if (entry.quantity <= quantity) {
+              await tx.cartItem.delete({ where: { id: entry.id } });
+            } else {
+              await tx.cartItem.update({
+                where: { id: entry.id },
+                data: { quantity: { decrement: quantity } }
+              });
             }
-          });
+          }
         }
 
         return newOrder;
-      }
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
+  }
 
-    return order;
+  async confirmCod(id: number, adminId: number) {
+    const updated = await prisma.order.updateMany({
+      where: { id, paymentMethod: 'COD', orderStatus: 'DELIVERED', paymentStatus: 'UNPAID' },
+      data: { paymentStatus: 'PAID', codCollectedAt: new Date(), codCollectedById: adminId },
+    });
+    if (updated.count === 0) {
+      if (!await prisma.order.findUnique({ where: { id }, select: { id: true } })) {
+        throw createHttpError('Không tìm thấy đơn hàng', 404);
+      }
+      throw createHttpError('Chỉ xác nhận thu tiền cho đơn COD đã giao và chưa thanh toán', 409);
+    }
+    return prisma.order.findUniqueOrThrow({ where: { id } });
   }
 
   // ===================================================
@@ -306,7 +325,7 @@ export class OrderService {
   // ===================================================
 
   async getMyOrders(userId: number) {
-    return this.database.order.findMany({
+    return prisma.order.findMany({
       where: {
         userId
       },
@@ -329,11 +348,11 @@ export class OrderService {
 
   async getOrderById(
     id: number,
-    userId: number,
-    role: UserRole
+    userId?: number,
+    role?: string
   ) {
 
-    const order = await this.database.order.findUnique({
+    const order = await prisma.order.findUnique({
       where: {
         id
       },
@@ -350,12 +369,16 @@ export class OrderService {
           include: {
             book: true
           }
-        }
+        },
+        statusHistory: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }
       }
     });
 
     if (!order) {
-      throw new HttpError(404, 'Không tìm thấy đơn hàng');
+      throw createHttpError(
+        'Không tìm thấy đơn hàng',
+        404
+      );
     }
 
     // Chỉ Admin hoặc chủ đơn hàng được xem
@@ -363,7 +386,10 @@ export class OrderService {
       role !== 'ADMIN' &&
       order.userId !== userId
     ) {
-      throw new HttpError(403, 'Bạn không có quyền xem đơn hàng này');
+      throw createHttpError(
+        'Bạn không có quyền xem đơn hàng này',
+        403
+      );
     }
 
     return order;
@@ -391,10 +417,10 @@ export class OrderService {
 
     // Dùng Promise.all, tránh lỗi overload Transaction
     const [total, orders] = await Promise.all([
-      this.database.order.count({
+      prisma.order.count({
         where
       }),
-      this.database.order.findMany({
+      prisma.order.findMany({
         where,
         skip,
         take: limit,
@@ -433,149 +459,86 @@ export class OrderService {
   // 5. ADMIN - CẬP NHẬT TRẠNG THÁI ĐƠN
   // ===================================================
 
-  async cancelOrder(id: number, userId: number, role: UserRole) {
-    return this.database.$transaction(async (tx) => {
-      const existingOrder = await tx.order.findUnique({
-        where: { id },
-        include: {
-          items: {
-            select: {
-              bookId: true,
-              quantity: true,
-              allocations: { select: { batchId: true, quantity: true } },
-            },
-          },
-        },
-      });
-
-      if (!existingOrder || (role !== 'ADMIN' && existingOrder.userId !== userId)) {
-        throw new HttpError(404, 'Không tìm thấy đơn hàng');
+  // Chuyển trạng thái có điều kiện trong transaction để ngăn tranh chấp.
+  // Hoàn tồn kho chỉ khi chuyển lần đầu từ PENDING sang CANCELLED.
+  async updateOrderStatus(id: number, status: OrderStatus, adminId: number) {
+    return prisma.$transaction(async (tx) => {
+      const current = await tx.order.findUnique({ where: { id }, include: { items: true } });
+      if (!current) throw createHttpError('Không tìm thấy đơn hàng', 404);
+      const allowed: Record<OrderStatus, OrderStatus[]> = {
+        PENDING: ['PROCESSING', 'CANCELLED'],
+        PROCESSING: ['SHIPPED'],
+        SHIPPED: ['DELIVERED'],
+        DELIVERED: [],
+        CANCELLED: [],
+      };
+      if (!allowed[current.orderStatus as OrderStatus].includes(status)) {
+        throw createHttpError(`Không thể chuyển từ ${current.orderStatus} sang ${status}`, 409);
       }
-
-      if (!canCancelOrder(existingOrder.orderStatus, role)) {
-        throw new HttpError(
-          409,
-          role === 'ADMIN'
-            ? 'Chỉ có thể hủy đơn đang chờ xử lý hoặc đang xử lý'
-            : 'Chỉ có thể hủy đơn hàng đang chờ xác nhận'
-        );
+      if (status === 'CANCELLED' && current.paymentStatus === 'PAID') {
+        throw createHttpError('Không thể hủy đơn đã thu tiền', 409);
       }
-
-      const result = await tx.order.updateMany({
-        where: { id, orderStatus: existingOrder.orderStatus },
-        data: { orderStatus: 'CANCELLED' },
-      });
-
-      if (result.count !== 1) {
-        throw new HttpError(409, 'Đơn hàng đã được cập nhật bởi thao tác khác');
-      }
-
-      await Promise.all(
-        existingOrder.items.map((item: { bookId: number; quantity: number }) =>
-          tx.book.update({
-            where: { id: item.bookId },
-            data: { stock: { increment: item.quantity } },
-          })
-        )
-      );
-      for (const item of existingOrder.items) {
-        for (const allocation of item.allocations) {
-          await tx.inventoryBatch.update({
-            where: { id: allocation.batchId },
-            data: { remainingQuantity: { increment: allocation.quantity } },
-          });
-        }
-      }
-
-      return tx.order.findUniqueOrThrow({
-        where: { id },
-        include: { items: { include: { book: true } } },
-      });
-    });
-  }
-
-  async updateOrderStatus(id: number, status: ForwardOrderStatus) {
-    return this.database.$transaction(async (tx) => {
-      const existingOrder = await tx.order.findUnique({ where: { id } });
-
-      if (!existingOrder) {
-        throw new HttpError(404, 'Không tìm thấy đơn hàng');
-      }
-
-      if (getNextOrderStatus(existingOrder.orderStatus) !== status) {
-        throw new HttpError(409, 'Trạng thái đơn hàng không thể chuyển theo thứ tự này');
-      }
-
-      const result = await tx.order.updateMany({
-        where: { id, orderStatus: existingOrder.orderStatus },
+      const changed = await tx.order.updateMany({
+        where: { id, orderStatus: current.orderStatus },
         data: { orderStatus: status },
       });
-
-      if (result.count !== 1) {
-        throw new HttpError(409, 'Đơn hàng đã được cập nhật bởi thao tác khác');
+      if (changed.count !== 1) throw createHttpError('Đơn hàng vừa được thay đổi, hãy tải lại', 409);
+      if (status === 'CANCELLED') {
+        for (const item of current.items.sort((a, b) => a.bookId - b.bookId)) {
+          await increaseStock(tx, item.bookId, item.quantity, 'RETURN', adminId, id);
+        }
       }
-
-      if (status === 'DELIVERED') {
-        const order = await tx.order.findUniqueOrThrow({
-          where: { id },
-          select: { userId: true, totalPrice: true },
-        });
-        const pointsAwarded = Math.floor(order.totalPrice / 10000);
-        await tx.user.update({
-          where: { id: order.userId },
-          data: { loyaltyPoints: { increment: pointsAwarded } },
-        });
-        await tx.order.update({ where: { id }, data: { pointsAwarded } });
-      }
-
-      return tx.order.findUniqueOrThrow({
-        where: { id },
-        include: { items: true },
-      });
+      await tx.orderStatusHistory.create({ data: {
+        orderId: id, fromStatus: current.orderStatus, toStatus: status,
+        changedById: adminId, changedByRole: 'ADMIN',
+        note: status === 'CANCELLED' ? 'Người bán hủy đơn và hoàn tồn kho' : null
+      }});
+      return tx.order.findUnique({ where: { id }, include: { items: true, statusHistory: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } });
     });
   }
 
-  async simulatePayment(id: number, userId: number, role: UserRole) {
-    if (config.NODE_ENV === 'production') {
-      throw new HttpError(404, 'Không tìm thấy endpoint');
-    }
+  // Chỉ xác nhận PENDING -> PROCESSING. Một transaction chung cho trạng thái và lịch sử.
+  async confirmAllPendingOrders(adminId: number) {
+    return prisma.$transaction(async (tx) => {
+      const pending = await tx.order.findMany({ where: { orderStatus: 'PENDING' }, select: { id: true } });
+      if (pending.length === 0) return { confirmed: 0 };
+      const ids = pending.map(order => order.id);
+      const changed = await tx.order.updateMany({
+        where: { id: { in: ids }, orderStatus: 'PENDING' },
+        data: { orderStatus: 'PROCESSING' }
+      });
+      if (changed.count !== ids.length) {
+        throw createHttpError('Có đơn vừa thay đổi trạng thái. Hãy tải lại và thử lại.', 409);
+      }
+      await tx.orderStatusHistory.createMany({ data: ids.map(orderId => ({
+        orderId, fromStatus: 'PENDING', toStatus: 'PROCESSING',
+        changedById: adminId, changedByRole: 'ADMIN', note: 'Xác nhận hàng loạt bởi quản trị viên'
+      })) });
+      return { confirmed: ids.length };
+    }, { timeout: 30000 });
+  }
 
-    return this.database.$transaction(async (tx) => {
-      const order = await tx.order.findUnique({ where: { id } });
-      if (!order || (role !== 'ADMIN' && order.userId !== userId)) {
-        throw new HttpError(404, 'Không tìm thấy đơn hàng');
-      }
-      if (order.paymentMethod === 'COD') {
-        throw new HttpError(400, 'Đơn COD không cần thanh toán sandbox');
-      }
-      if (order.paymentStatus !== 'UNPAID') {
-        throw new HttpError(409, 'Đơn hàng không còn ở trạng thái chờ thanh toán');
-      }
-      const updated = await tx.order.updateMany({
-        where: { id, paymentStatus: 'UNPAID', orderStatus: 'PENDING' },
-        data: {
-          paymentStatus: 'PAID',
-          paymentReference: `TEST-${randomUUID()}`,
-        },
+  async cancelMyOrder(id: number, userId: number) {
+    return prisma.$transaction(async (tx) => {
+      const current = await tx.order.findUnique({ where: { id }, include: { items: true } });
+      if (!current || current.userId !== userId) throw createHttpError('Không tìm thấy đơn hàng của bạn', 404);
+      if (current.orderStatus !== 'PENDING') throw createHttpError('Chỉ được hủy đơn đang chờ xác nhận', 409);
+      if (current.paymentStatus === 'PAID') throw createHttpError('Không thể hủy đơn đã thu tiền', 409);
+      const result = await tx.order.updateMany({
+        where: { id, userId, orderStatus: 'PENDING' }, data: { orderStatus: 'CANCELLED' },
       });
-      if (updated.count !== 1) throw new HttpError(409, 'Trạng thái thanh toán vừa thay đổi');
-      return tx.order.findUniqueOrThrow({
-        where: { id },
-        include: { items: { include: { book: true } } },
-      });
+      if (result.count !== 1) throw createHttpError('Đơn hàng đã được cập nhật', 409);
+      for (const item of current.items.sort((a, b) => a.bookId - b.bookId)) {
+        await increaseStock(tx, item.bookId, item.quantity, 'RETURN', userId, id);
+      }
+      await tx.orderStatusHistory.create({ data: {
+        orderId: id, fromStatus: 'PENDING', toStatus: 'CANCELLED',
+        changedById: userId, changedByRole: 'CUSTOMER', note: 'Khách hàng hủy đơn và hoàn tồn kho'
+      }});
+      return tx.order.findUnique({ where: { id }, include: { items: true, statusHistory: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } });
     });
   }
 
-  async updateTracking(id: number, shippingProvider: string, trackingCode: string) {
-    const result = await this.database.order.updateMany({
-      where: { id, orderStatus: { in: ['PROCESSING', 'SHIPPED'] } },
-      data: { shippingProvider, trackingCode },
-    });
-    if (!result.count) {
-      throw new HttpError(409, 'Chỉ có thể cập nhật vận đơn cho đơn đang xử lý hoặc đang giao');
-    }
-    return this.database.order.findUniqueOrThrow({ where: { id } });
-  }
 }
 
 // =====================================================

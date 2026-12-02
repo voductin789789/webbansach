@@ -15,19 +15,19 @@ export const orderStatusMap: Record<OrderStatus, StatusBadgeConfig> = {
     textColor: '#B45309',
     borderColor: '#FDE68A',
   },
-  [OrderStatus.PROCESSING]: {
-    label: 'Đang xử lý',
+  [OrderStatus.CONFIRMED]: {
+    label: 'Đã xác nhận',
     bgColor: '#EFF6FF',
     textColor: '#1D4ED8',
     borderColor: '#BFDBFE',
   },
-  [OrderStatus.SHIPPED]: {
+  [OrderStatus.SHIPPING]: {
     label: 'Đang giao hàng',
     bgColor: '#F0FDF4',
     textColor: '#15803D',
     borderColor: '#BBF7D0',
   },
-  [OrderStatus.DELIVERED]: {
+  [OrderStatus.COMPLETED]: {
     label: 'Hoàn thành',
     bgColor: '#ECFDF5',
     textColor: '#047857',

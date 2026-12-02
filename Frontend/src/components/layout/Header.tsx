@@ -1,10 +1,10 @@
 // src/components/layout/Header.tsx
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useCart } from '../../providers/CartProvider';
 import { useAuth } from '../../providers/AuthProvider';
+import SearchSuggestions from '../common/SearchSuggestions';
 import {
-  Search,
   ShoppingCart,
   User as UserIcon,
   BookOpen,
@@ -20,34 +20,24 @@ import {
 export const Header: React.FC = () => {
   const { totalItems } = useCart();
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
-  const [searchQuery, setSearchQuery] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    logout();
-    navigate('/');
-  };
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/books?search=${encodeURIComponent(searchQuery.trim())}`);
-    }
-  };
 
   const navLinks = [
     { label: 'Trang chủ', path: '/' },
     { label: 'Danh mục sách', path: '/categories' },
-    { label: 'Tất cả sách', path: '/books' },
-    { label: 'Góc điểm sách', path: '/blog' },
+    { label: 'Sách mới', path: '/books?sort=newest' },
+    { label: 'Tác giả', path: '/authors' },
+    ...(isAuthenticated && !isAdmin ? [{ label: 'Đơn mua', path: '/profile' }] : []),
+    
+    
+    { label: 'Giới thiệu', path: '/about' },
+    { label: 'Liên hệ', path: '/contact' },
   ];
 
   return (
     <header style={{ width: '100%', backgroundColor: '#FFFFFF', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
       {/* Top Bar / Announcement */}
       <div
-        className="store-top-bar"
         style={{
           backgroundColor: '#1E2B37',
           color: '#E2E8F0',
@@ -65,18 +55,18 @@ export const Header: React.FC = () => {
             gap: '8px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+          <div className="store-header-benefits" style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Phone size={14} color="#E74C3C" /> Hotline: <strong>1900 6868</strong> (8:00 - 21:00)
+              <Phone size={14} color="#E74C3C" /> Website Bán Sách Trực Tuyến
             </span>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Truck size={14} color="#E74C3C" /> Thanh toán khi nhận hàng (COD)
+              <Truck size={14} color="#E74C3C" /> Đặt sách thuận tiện tại website
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ShieldCheck size={14} color="#E74C3C" /> Theo dõi đơn hàng trực tuyến
+              <ShieldCheck size={14} color="#E74C3C" /> Theo dõi đơn hàng trong tài khoản
             </span>
             {isAdmin && (
               <Link
@@ -103,7 +93,7 @@ export const Header: React.FC = () => {
       {/* Main Header (Logo + Search + Cart + Account) */}
       <div style={{ padding: '16px 0', borderBottom: '1px solid #F1F5F9' }}>
         <div
-          className="container store-header-content"
+          className="container store-header-main"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -113,7 +103,6 @@ export const Header: React.FC = () => {
         >
           {/* Logo */}
           <Link
-            className="store-logo"
             to="/"
             style={{
               display: 'flex',
@@ -157,63 +146,15 @@ export const Header: React.FC = () => {
             </div>
           </Link>
 
-          {/* Search Bar - Center */}
-          <form
-            className="store-search"
-            onSubmit={handleSearchSubmit}
-            style={{
-              flex: 1,
-              maxWidth: '560px',
-              display: 'flex',
-              position: 'relative',
-            }}
-          >
-            <input
-              type="text"
-              placeholder="Tìm kiếm sách theo tên tác phẩm, tác giả, nhà xuất bản..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 16px',
-                paddingRight: '100px',
-                borderRadius: '6px',
-                border: '2px solid #2C3E50',
-                fontSize: '14px',
-                outline: 'none',
-              }}
-            />
-            <button
-              type="submit"
-              style={{
-                position: 'absolute',
-                right: '3px',
-                top: '3px',
-                bottom: '3px',
-                backgroundColor: '#2C3E50',
-                color: '#FFFFFF',
-                border: 'none',
-                borderRadius: '4px',
-                padding: '0 18px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '14px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'background-color 0.2s',
-              }}
-            >
-              <Search size={16} />
-              <span>Tìm</span>
-            </button>
-          </form>
+          {/* Tìm kiếm có gợi ý theo dữ liệu Backend */}
+          <SearchSuggestions />
 
           {/* Right Actions: Cart & Account */}
-          <div className="header-actions" style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
+          <div className="store-header-actions" style={{ display: 'flex', alignItems: 'center' }}>
             {/* Cart Button */}
             <Link
               to="/cart"
+              aria-label="Giỏ hàng"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -259,8 +200,7 @@ export const Header: React.FC = () => {
             {/* Account / Login */}
             {isAuthenticated ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Link
-                  to="/profile"
+                <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -271,12 +211,10 @@ export const Header: React.FC = () => {
                   }}
                 >
                   <UserIcon size={18} color="#2C3E50" />
-                  <span>{user?.name || 'Tài khoản'}</span>
-                </Link>
-                <Link to="/wishlist" style={{ color: '#475569', fontSize: '13px' }}>Yêu thích</Link>
-                <Link to="/my-orders" style={{ color: '#475569', fontSize: '13px' }}>Đơn hàng</Link>
+                  <span className="hidden-mobile">{user?.name || 'Tài khoản'}</span>
+                </div>
                 <button
-                  onClick={handleLogout}
+                  onClick={logout}
                   style={{
                     background: 'none',
                     border: 'none',
@@ -294,6 +232,7 @@ export const Header: React.FC = () => {
             ) : (
               <Link
                 to="/login"
+                aria-label="Đăng nhập"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -307,7 +246,7 @@ export const Header: React.FC = () => {
                 }}
               >
                 <UserIcon size={18} />
-                <span>Đăng nhập</span>
+                <span className="hidden-mobile">Đăng nhập</span>
               </Link>
             )}
 
@@ -315,14 +254,14 @@ export const Header: React.FC = () => {
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               style={{
-                display: 'none',
                 background: 'none',
                 border: 'none',
                 cursor: 'pointer',
                 color: '#2C3E50',
               }}
               className="mobile-menu-toggle"
-              aria-label="Toggle Menu"
+              aria-label={mobileMenuOpen ? 'Đóng điều hướng' : 'Mở điều hướng'}
+              aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? <X size={26} /> : <Menu size={26} />}
             </button>
@@ -387,7 +326,7 @@ export const Header: React.FC = () => {
       {/* Mobile Drawer Navigation */}
       {mobileMenuOpen && (
         <div
-          className="store-mobile-drawer"
+          className="store-mobile-navigation"
           style={{
             backgroundColor: '#2C3E50',
             color: '#FFFFFF',

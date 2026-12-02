@@ -1,6 +1,5 @@
 
 import prisma from '../config/prisma';
-import { hash } from 'bcrypt';
 import fs from 'fs';
 import path from 'path';
 
@@ -23,13 +22,6 @@ function loadJson<T>(filename: string): T {
 // TYPES
 // ============================================================
 
-interface SeedUser {
-    name: string;
-    email: string;
-    password: string;
-    role: 'CUSTOMER' | 'ADMIN';
-}
-
 interface SeedCategory {
     name: string;
     slug: string;
@@ -49,41 +41,7 @@ interface SeedBook {
 }
 
 // ============================================================
-// 1. SEED USERS
-// ============================================================
-
-async function seedUsers(): Promise<void> {
-    console.log('Seeding users...');
-
-    const users = loadJson<SeedUser[]>('users.json');
-
-    for (const user of users) {
-        const existingUser = await prisma.user.findUnique({
-            where: { email: user.email },
-        });
-
-        if (existingUser) {
-            console.log(`User đã tồn tại: ${user.email}`);
-            continue;
-        }
-
-        const hashedPassword = await hash(user.password, 10);
-
-        await prisma.user.create({
-            data: {
-                name: user.name,
-                email: user.email,
-                password: hashedPassword,
-                role: user.role,
-            },
-        });
-    }
-
-    console.log('Seed users hoàn tất.');
-}
-
-// ============================================================
-// 2. SEED CATEGORIES
+// 1. SEED CATEGORIES
 // ============================================================
 
 async function seedCategories(): Promise<void> {
@@ -107,13 +65,17 @@ async function seedCategories(): Promise<void> {
 }
 
 // ============================================================
-// 3. SEED BOOKS
+// 2. SEED BOOKS
 // ============================================================
 
 async function seedBooks(): Promise<void> {
     console.log('Seeding books...');
 
     const books = loadJson<SeedBook[]>('books.json');
+    const { publishers, editions } = loadJson<{
+        publishers: Partial<Record<string, string>>;
+        editions: Partial<Record<string, { isbn: string; publicationYear?: number; pages?: number; description?: string }>>;
+    }>('catalog-review.json');
 
     const categories = await prisma.category.findMany({
         select: {
@@ -122,16 +84,11 @@ async function seedBooks(): Promise<void> {
         },
     });
 
-    
-const categoryMap = new Map<string, number>(
-    categories.map((category: { id: number; slug: string }) => [
-        category.slug,
-        category.id,
-    ])
-);
-
+    const categoryMap = new Map(categories.map(category => [category.slug, category.id]));
 
     for (const book of books) {
+        const coverImage = book.coverImage ?? null;
+        const edition = editions[book.slug];
         const categoryId = categoryMap.get(book.categorySlug);
 
         if (categoryId === undefined) {
@@ -151,8 +108,13 @@ const categoryMap = new Map<string, number>(
                 price: book.price,
                 discountPrice: book.discountPrice ?? null,
                 stock: book.stock,
-                description: book.description ?? null,
-                coverImage: book.coverImage ?? null,
+                description: edition?.description ?? book.description ?? null,
+                coverImage,
+                publisher: publishers[book.slug],
+                isbn: edition?.isbn,
+                publicationYear: edition?.publicationYear,
+                pages: edition?.pages,
+                ...(coverImage && { images: { create: { url: coverImage } } }),
                 categoryId,
             },
         });
@@ -162,7 +124,7 @@ const categoryMap = new Map<string, number>(
 }
 
 // ============================================================
-// 4. SEED CARTS
+// 3. SEED CARTS
 // ============================================================
 
 async function seedCarts(): Promise<void> {
@@ -190,17 +152,11 @@ async function seedCarts(): Promise<void> {
 // ============================================================
 
 async function main(): Promise<void> {
-    const catalogOnly = process.argv.includes('--catalog-only');
     console.log('Bắt đầu seed dữ liệu Website Bán Sách...');
 
-    if (!catalogOnly) {
-        await seedUsers();
-    }
     await seedCategories();
     await seedBooks();
-    if (!catalogOnly) {
-        await seedCarts();
-    }
+    await seedCarts();
 
     console.log('Seed dữ liệu hoàn tất!');
 }

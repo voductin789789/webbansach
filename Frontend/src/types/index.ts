@@ -14,55 +14,33 @@ export interface Book {
   id: string;
   title: string;
   author: string;
-  translator?: string;
   categoryId: string;
   categoryName?: string;
   price: number;
   originalPrice?: number;
   discountPercent?: number;
   coverImage: string;
-  rating: number;
+  images?: BookImage[];
+  rating: number | null;
   reviewCount?: number;
   isNew?: boolean;
   isFeatured?: boolean;
   isBestSeller?: boolean;
-  isDemo?: boolean;
   description?: string;
   isbn?: string;
   publisher?: string;
   publishYear?: number;
   pages?: number;
   stock?: number;
-  binding?: 'PAPERBACK' | 'HARDCOVER' | 'DUST_JACKET';
-  weightGrams?: number;
-  widthMm?: number;
-  heightMm?: number;
-  lengthMm?: number;
-  backImage?: string;
-  samplePdfUrl?: string;
-  quote?: string;
-  reviews?: Review[];
 }
 
-export interface Review {
-  id: string;
-  userId: string;
-  userName: string;
-  rating: number;
-  comment?: string;
-  imageUrls: string[];
-  verifiedPurchase: boolean;
-  helpfulCount: number;
-  createdAt: string;
-}
-
-export interface ShippingQuote {
-  subtotalPrice: number;
-  shippingFee: number;
-  discountAmount: number;
-  totalPrice: number;
-  shippingWeightGrams: number;
-  couponCode?: string;
+export interface BookImage {
+  id: number;
+  url: string;
+  thumbnailUrl: string | null;
+  alt: string | null;
+  sourceUrl: string | null;
+  rights: string | null;
 }
 
 export interface CartItem {
@@ -74,7 +52,7 @@ export interface CartItem {
   originalPrice?: number;
   coverImage: string;
   quantity: number;
-  stock?: number;
+  stock?: number; // Tồn kho gần nhất được lấy từ Backend/MySQL
 }
 
 export type UserRole = 'customer' | 'admin';
@@ -87,42 +65,22 @@ export interface User {
   avatar?: string;
   phone?: string;
   address?: string;
-  loyaltyPoints?: number;
 }
 
 export enum OrderStatus {
-  PENDING = 'PENDING',
-  PROCESSING = 'PROCESSING',
-  SHIPPED = 'SHIPPED',
-  DELIVERED = 'DELIVERED',
-  CANCELLED = 'CANCELLED',
+  PENDING = 'PENDING',       // Chờ xác nhận
+  CONFIRMED = 'CONFIRMED',   // Đã xác nhận / Đã thanh toán
+  SHIPPING = 'SHIPPING',     // Đang giao hàng
+  COMPLETED = 'COMPLETED',   // Hoàn thành
+  CANCELLED = 'CANCELLED',   // Đã hủy
 }
 
 export interface Order {
   id: string;
-  orderCode: string;
-  recipientName: string;
-  recipientPhone: string;
-  shippingAddress: string;
-  totalPrice: number;
-  subtotalPrice?: number;
-  shippingFee?: number;
-  discountAmount?: number;
-  paymentMethod?: string;
-  paymentStatus?: string;
-  trackingCode?: string;
-  shippingProvider?: string;
-  pointsAwarded?: number;
+  customerName: string;
+  customerPhone: string;
+  totalAmount: number;
   status: OrderStatus;
   createdAt: string;
-  items: OrderItem[];
-}
-
-export interface OrderItem {
-  id: string;
-  bookId: string;
-  title: string;
-  coverImage?: string;
-  price: number;
-  quantity: number;
+  itemsCount: number;
 }

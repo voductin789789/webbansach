@@ -1,57 +1,65 @@
 import { z } from 'zod';
+import { decimalVnd, maxVnd } from '../utils/money';
 
-const bookFieldsSchema = z.object({
-  title: z.string().trim().min(1, 'Tên sách không được để trống'),
-  author: z.string().trim().min(1, 'Tên tác giả không được để trống'),
-  translator: z.string().trim().optional(),
+const price = z.union([z.number(), z.string().trim().regex(/^\d+(?:\.\d+)?$/).transform(Number)])
+  .pipe(z.number().min(0.0005).max(maxVnd))
+  .transform(value => decimalVnd(value).toNumber());
+
+const inventoryInteger = z.preprocess(
+  (value) => typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value,
+  z.number().int().min(0).max(2_147_483_647),
+);
+const positiveInteger = inventoryInteger.refine(value => value > 0);
+const priceBound = z.string().trim().regex(/^\d+(?:\.\d+)?$/)
+  .transform(Number).pipe(z.number().nonnegative().max(maxVnd));
+
+const isbn = z.string().transform(value => value.replace(/[\s-]/g, '').toUpperCase() || null).refine(value => {
+  if (value === null) return true;
+  const isbn10 = /^\d{9}[\dX]$/.test(value);
+  if (!isbn10 && !/^97[89]\d{10}$/.test(value)) return false;
+  const sum = [...value].reduce((total, digit, index) => total + (digit === 'X' ? 10 : Number(digit))
+    * (isbn10 ? 10 - index : (index % 2 ? 3 : 1)), 0);
+  return sum % (isbn10 ? 11 : 10) === 0;
+}, 'ISBN không hợp lệ.').nullable();
+
+const bookFields = z.object({
+  title: z.string().trim().min(1, 'Tên sách không được để trống').max(191),
+  author: z.string().trim().min(1, 'Tên tác giả không được để trống').max(191),
   description: z.string().optional(),
-  quote: z.string().optional(),
-  price: z.coerce.number().positive('Giá sách phải lớn hơn 0'),
-  discountPrice: z.coerce.number().positive('Giá khuyến mãi phải lớn hơn 0').optional(),
-  stock: z.coerce.number().int().nonnegative('Số lượng tồn kho không được âm').default(0),
-  coverImage: z.string().optional(),
-  backImage: z.string().optional(),
-  samplePdfUrl: z.string().url().optional(),
-  isbn: z.string().trim().min(10).max(20).optional(),
-  pages: z.coerce.number().int().positive().optional(),
-  publisher: z.string().optional(),
-  publicationYear: z.coerce.number().int().optional(),
-  binding: z.enum(['PAPERBACK', 'HARDCOVER', 'DUST_JACKET']).optional(),
-  weightGrams: z.coerce.number().int().positive().optional(),
-  widthMm: z.coerce.number().int().positive().optional(),
-  heightMm: z.coerce.number().int().positive().optional(),
-  lengthMm: z.coerce.number().int().positive().optional(),
-  categoryId: z.coerce.number().int().positive('Danh mục không hợp lệ'),
+  price,
+  discountPrice: price.optional(),
+  coverImage: z.string().trim().max(191).optional(),
+  isbn: isbn.optional(),
+  isActive: z.preprocess(value => value === 'true' ? true : value === 'false' ? false : value, z.boolean()).optional(),
+  pages: positiveInteger.optional(),
+  publisher: z.string().max(191).optional(),
+  publicationYear: positiveInteger.optional(),
+  categoryId: positiveInteger,
 });
 
-export const createBookSchema = bookFieldsSchema.refine(
-  (book) => book.discountPrice === undefined || book.discountPrice < book.price,
-  {
-    message: 'Giá khuyến mãi phải thấp hơn giá gốc',
-    path: ['discountPrice'],
-  }
-);
+export const createBookSchema = bookFields.extend({ stock: inventoryInteger.default(0) });
 
-export const updateBookSchema = bookFieldsSchema.partial();
-export const bookIdSchema = z.coerce.number().int().positive();
+export const updateBookSchema = bookFields.partial().extend({
+  stock: inventoryInteger.optional(),
+  stockVersion: inventoryInteger.optional(),
+}).refine(({ stock, stockVersion }) => (stock === undefined) === (stockVersion === undefined), {
+  path: ['stockVersion'],
+  message: 'Cần gửi stock và stockVersion cùng nhau khi chỉnh tồn kho.',
+});
 
 export const queryBookSchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
+  page: z.coerce.number().int().positive().max(100_000).default(1),
   limit: z.coerce.number().int().positive().max(100).default(12),
-  search: z.string().optional(),
-  categoryId: z.coerce.number().int().positive().optional(),
-  minPrice: z.coerce.number().nonnegative().optional(),
-  maxPrice: z.coerce.number().positive().optional(),
-  sortBy: z.enum(['createdAt', 'price', 'title', 'bestselling', 'rating']).default('createdAt'),
+  search: z.string().trim().max(191).optional(),
+  author: z.string().trim().min(1).max(191).optional(),
+  categoryId: positiveInteger.optional(),
+  minPrice: priceBound.optional(),
+  maxPrice: priceBound.optional(),
+  sortBy: z.enum(['createdAt', 'price', 'title']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
-  translator: z.string().trim().optional(),
-  publisher: z.string().trim().optional(),
-  isbn: z.string().trim().optional(),
-  binding: z.enum(['PAPERBACK', 'HARDCOVER', 'DUST_JACKET']).optional(),
-}).refine(
-  (query) => query.minPrice === undefined || query.maxPrice === undefined || query.minPrice <= query.maxPrice,
-  { message: 'Giá thấp nhất không được lớn hơn giá cao nhất', path: ['maxPrice'] }
-);
+}).refine(({ minPrice, maxPrice }) => minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice, {
+  path: ['maxPrice'], message: 'Giá tối đa phải lớn hơn hoặc bằng giá tối thiểu.',
+});
 
 export type CreateBookInput = z.infer<typeof createBookSchema>;
 export type UpdateBookInput = z.infer<typeof updateBookSchema>;

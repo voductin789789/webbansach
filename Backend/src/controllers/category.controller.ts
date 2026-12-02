@@ -1,22 +1,31 @@
 import { Request, Response, NextFunction } from 'express';
 import { categoryService } from '../services/category.service';
 import { sendSuccess } from '../utils/response';
-import { categoryIdSchema, categorySchema, updateCategorySchema } from '../validators/category.validator';
+import { z } from 'zod';
+
+const categoryId = z.coerce.number().int().min(1).max(2_147_483_647);
+
+const categorySchema = z.object({
+  name: z.string().trim().min(1, 'Tên danh mục không được để trống').max(191),
+  slug: z.string().trim().min(1, 'Slug không được để trống').max(191),
+  description: z.string().optional(),
+  isActive: z.boolean().optional(),
+});
 
 export class CategoryController {
-  async getAll(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  async getAll(_req: Request, res: Response, next: NextFunction, admin = false): Promise<void> {
     try {
-      const categories = await categoryService.getAll();
+      const categories = await categoryService.getAll(admin);
       sendSuccess(res, categories, 'Lấy danh sách danh mục thành công');
     } catch (error) {
       next(error);
     }
   }
 
-  async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async getById(req: Request, res: Response, next: NextFunction, admin = false): Promise<void> {
     try {
-      const id = categoryIdSchema.parse(req.params.id);
-      const category = await categoryService.getById(id);
+      const id = categoryId.parse(req.params.id);
+      const category = await categoryService.getById(id, admin);
       sendSuccess(res, category, 'Lấy thông tin danh mục thành công');
     } catch (error) {
       next(error);
@@ -35,8 +44,8 @@ export class CategoryController {
 
   async update(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const id = categoryIdSchema.parse(req.params.id);
-      const validatedData = updateCategorySchema.parse(req.body);
+      const id = categoryId.parse(req.params.id);
+      const validatedData = categorySchema.partial().parse(req.body);
       const updatedCategory = await categoryService.update(id, validatedData);
       sendSuccess(res, updatedCategory, 'Cập nhật danh mục thành công');
     } catch (error) {
@@ -44,9 +53,18 @@ export class CategoryController {
     }
   }
 
+  async setStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = categoryId.parse(req.params.id);
+      const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body);
+      const category = await categoryService.update(id, { isActive });
+      sendSuccess(res, category, 'Cập nhật trạng thái danh mục thành công');
+    } catch (error) { next(error); }
+  }
+
   async delete(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const id = categoryIdSchema.parse(req.params.id);
+      const id = categoryId.parse(req.params.id);
       await categoryService.delete(id);
       sendSuccess(res, null, 'Xóa danh mục thành công');
     } catch (error) {

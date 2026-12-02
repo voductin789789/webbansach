@@ -1,22 +1,24 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 import { HttpError } from '../utils/httpError';
 
 export class CategoryService {
-  async getAll() {
+  async getAll(admin = false) {
     return prisma.category.findMany({
+      where: admin ? {} : { isActive: true },
       include: {
         _count: {
-          select: { books: true },
+          select: { books: admin ? true : { where: { isActive: true } } },
         },
       },
       orderBy: { name: 'asc' },
     });
   }
 
-  async getById(id: number) {
+  async getById(id: number, admin = false) {
     const category = await prisma.category.findUnique({
-      where: { id },
-      include: { books: true },
+      where: { id, ...(admin ? {} : { isActive: true }) },
+      include: { books: admin ? true : { where: { isActive: true } } },
     });
 
     if (!category) {
@@ -26,7 +28,7 @@ export class CategoryService {
     return category;
   }
 
-  async create(data: { name: string; slug: string; description?: string }) {
+  async create(data: { name: string; slug: string; description?: string; isActive?: boolean }) {
     const existing = await prisma.category.findUnique({
       where: { name: data.name },
     });
@@ -38,8 +40,8 @@ export class CategoryService {
     return prisma.category.create({ data });
   }
 
-  async update(id: number, data: { name?: string; slug?: string; description?: string }) {
-    await this.getById(id);
+  async update(id: number, data: { name?: string; slug?: string; description?: string; isActive?: boolean }) {
+    await this.getById(id, true);
     return prisma.category.update({
       where: { id },
       data,
@@ -47,23 +49,15 @@ export class CategoryService {
   }
 
   async delete(id: number) {
-    const category = await prisma.category.findUnique({
-      where: { id },
-      select: { id: true },
-    });
-
-    if (!category) {
-      throw new HttpError(404, 'Không tìm thấy danh mục');
-    }
-
-    const bookCount = await prisma.book.count({ where: { categoryId: id } });
-    if (bookCount > 0) {
-      throw new HttpError(409, 'Không thể xóa danh mục đang có sách');
-    }
-
-    return prisma.category.delete({
-      where: { id },
-    });
+    return prisma.$transaction(async tx => {
+      // Lock the parent so a book cannot be added between the check and deletion.
+      const category = await tx.$queryRaw<{ id: number }[]>`SELECT id FROM categories WHERE id = ${id} FOR UPDATE`;
+      if (!category.length) throw new HttpError(404, 'Không tìm thấy danh mục');
+      if (await tx.book.findFirst({ where: { categoryId: id }, select: { id: true } })) {
+        throw new HttpError(409, 'Danh mục vẫn chứa sách. Hãy chuyển sách sang danh mục khác trước khi xóa.');
+      }
+      return tx.category.delete({ where: { id } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 }
 

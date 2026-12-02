@@ -1,54 +1,30 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Order } from '../types';
-import { getOrder } from '../api/orders';
-import { getApiErrorMessage } from '../api/response';
-import { formatVND } from '../types/formatVND';
-import Badge from '../components/ui/Badge';
-import Spinner from '../components/ui/Spinner';
-
-const OrderDetailPage: React.FC = () => {
-  const { id = '' } = useParams();
-  const [order, setOrder] = useState<Order | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    getOrder(id)
-      .then((result) => { if (active) setOrder(result); })
-      .catch((reason: unknown) => {
-        if (active) setError(getApiErrorMessage(reason, 'Không tải được chi tiết đơn hàng.'));
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [id]);
-
-  if (loading) return <div className="container" style={{ padding: '48px 16px' }}><Spinner size="lg" /></div>;
-  if (error || !order) return <div className="container" role="alert" style={{ padding: '36px 16px', color: '#B91C1C' }}>{error || 'Không tìm thấy đơn hàng.'}</div>;
-
-  return (
-    <div className="container" style={{ padding: '36px 16px' }}>
-      <h1 style={{ color: '#2C3E50' }}>Chi tiết đơn hàng {order.orderCode}</h1>
-      <p><Badge status={order.status} /></p>
-      <p>Người nhận: <strong>{order.recipientName}</strong> · {order.recipientPhone}</p>
-      <p>Địa chỉ: {order.shippingAddress}</p>
-      {order.shippingProvider && order.trackingCode && <p>Vận chuyển: <strong>{order.shippingProvider}</strong> · Mã vận đơn: <strong>{order.trackingCode}</strong></p>}
-      {order.paymentMethod && <p>Thanh toán: {order.paymentMethod === 'COD' ? 'Thanh toán khi nhận hàng' : `${order.paymentMethod} (sandbox)`} · Trạng thái: {order.paymentStatus || 'Chưa cập nhật'}</p>}
-      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '18px' }}>
-        {order.items.map((item) => (
-          <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '10px 0', borderBottom: '1px solid #F1F5F9' }}>
-            <span>{item.title} × {item.quantity}</span><strong>{formatVND(item.price * item.quantity)}</strong>
-          </div>
-        ))}
-        {order.subtotalPrice !== undefined && <p style={{ textAlign: 'right' }}>Tạm tính: {formatVND(order.subtotalPrice)}</p>}
-        {order.shippingFee !== undefined && <p style={{ textAlign: 'right' }}>Phí vận chuyển: {formatVND(order.shippingFee)}</p>}
-        {order.discountAmount ? <p style={{ textAlign: 'right', color: '#15803D' }}>Ưu đãi: -{formatVND(order.discountAmount)}</p> : null}
-        <p style={{ textAlign: 'right', fontWeight: 800, color: '#E74C3C' }}>Tổng cộng: {formatVND(order.totalPrice)}</p>
-      </div>
-      <Link to="/my-orders" style={{ display: 'inline-block', marginTop: '18px', color: '#2C3E50' }}>← Quay lại đơn hàng</Link>
-    </div>
-  );
-};
-
-export default OrderDetailPage;
+import React,{useCallback,useEffect,useState} from 'react';
+import {useParams,Link} from 'react-router-dom';
+import {RefreshCw, ArrowLeft} from 'lucide-react';
+import {api} from '../api/httpClient';
+import {formatOrderVND,formatMillisVND,formatLedgerVND,lineMillisVND} from '../types/formatVND';
+import {toast} from '../components/ui/Toast';
+import OrderTimeline from '../components/orders/OrderTimeline';
+import {useAuth} from '../providers/AuthProvider';
+import {HistoryEvent,Status,labels,displayDate,validStatus} from '../components/orders/orderTracking';
+interface Order {id:number;userId:number;orderCode:string;orderStatus:Status;createdAt:string;recipientName:string;recipientPhone:string;shippingAddress:string;paymentMethod:string;paymentStatus:string;codCollectedAt?:string|null;totalPrice:number;totalPriceExact?:string|null;subtotalExact?:string|null;shippingFee?:string;voucherDiscount?:string;voucherCode?:string|null;note?:string|null;statusHistory?:HistoryEvent[];items:{id:number;quantity:number;price:number;priceExact?:string|null;book:{title:string}}[]}
+export default function OrderDetailPage(){
+ const {id}=useParams();const {user}=useAuth();const [loadedOrder,setOrder]=useState<Order|null>(null);const [err,setErr]=useState('');const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);
+ const order=loadedOrder?.id===Number(id)?loadedOrder:null;
+ const load=useCallback(async(signal?:AbortSignal)=>{setLoading(true);setErr('');try{const r=await api.get(`/orders/${id}`,{signal});setOrder(r.data.data)}catch{if(!signal?.aborted)setErr('Không thể tải đơn. Hãy thử lại hoặc kiểm tra quyền truy cập.')}finally{if(!signal?.aborted)setLoading(false)}},[id]);
+ useEffect(()=>{const controller=new AbortController();void load(controller.signal);return()=>controller.abort()},[load]);
+ async function cancel(){if(!order||busy||!window.confirm('Bạn muốn hủy đơn đang chờ xác nhận?'))return;setBusy(true);try{await api.patch(`/orders/${id}/cancel`);await load();toast.success('Đã hủy đơn và hoàn tồn kho')}catch{toast.error('Không thể hủy. Đơn có thể đã được xử lý; hãy tải lại.');await load()}finally{setBusy(false)}}
+ if(loading&&!order)return <div className="container tracking-page">Đang tải chi tiết đơn hàng...</div>;
+ if(err&&!order)return <div className="container tracking-page"><p role="alert">{err}</p><button onClick={()=>void load()}>Thử lại</button></div>;
+ if(!order)return null;
+ return <main className="container tracking-page"><Link to={user?.role==='admin'?'/admin/orders':'/my-orders'} className="tracking-back"><ArrowLeft size={17}/> {user?.role==='admin'?'Quản lý đơn hàng':'Đơn hàng của tôi'}</Link><h1 className="tracking-title">Đơn hàng {order.orderCode}</h1><p className="tracking-muted">Đặt ngày {displayDate(order.createdAt)} · <strong>{validStatus(order.orderStatus)?labels[order.orderStatus]:order.orderStatus}</strong></p>
+ <div className="tracking-layout"><OrderTimeline status={order.orderStatus} createdAt={order.createdAt} history={order.statusHistory}/>
+ <section className="tracking-detail-card"><h2>Thông tin đơn hàng</h2><div className="tracking-info"><p><strong>Người nhận:</strong> {order.recipientName}</p><p><strong>Số điện thoại:</strong> {order.recipientPhone}</p><p><strong>Địa chỉ giao hàng:</strong> {order.shippingAddress}</p><p><strong>Thanh toán:</strong> {order.paymentMethod==='COD'?'Thanh toán khi nhận hàng (COD)':order.paymentMethod} · {order.paymentStatus==='FAILED'?'Thu tiền thất bại':order.paymentStatus==='PAID'?'Đã thanh toán':'Chưa thanh toán'}</p>{order.note&&<p><strong>Ghi chú:</strong> {order.note}</p>}</div><div className="tracking-items">{order.items.map(i=><p key={i.id}><span>{i.book.title} × {i.quantity}</span><strong>{i.priceExact==null ? formatOrderVND(i.price*i.quantity) : formatMillisVND(lineMillisVND(i.priceExact,i.quantity))}</strong></p>)}</div><div className="tracking-total"><span>Tổng cộng</span><strong>{formatOrderVND(order.totalPrice,order.totalPriceExact)}</strong></div>
+ {order.subtotalExact != null && <div className="tracking-info">
+   <p>Tiền sách {formatLedgerVND(order.subtotalExact)}</p>
+   <p>Phí giao hàng {formatLedgerVND(order.shippingFee ?? '0')}</p>
+   {order.voucherCode && <p>Voucher {order.voucherCode} −{formatLedgerVND(order.voucherDiscount ?? '0')}</p>}
+ </div>}
+ {err&&<p role="alert">{err}</p>}<button className="tracking-cancel-button" onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/> {loading?'Đang cập nhật...':'Cập nhật trạng thái'}</button>{order.orderStatus==='PENDING'&&String(order.userId)===user?.id&&<button className="tracking-cancel-button" style={{marginLeft:9}} disabled={busy} onClick={cancel}>{busy?'Đang hủy...':'Hủy đơn hàng'}</button>}
+ <p className="tracking-muted" style={{fontSize:12,marginTop:14}}>Đây là tiến trình theo trạng thái do cửa hàng cập nhật, không phải vị trí GPS của người giao hàng.</p></section></div></main>;
+}

@@ -1,139 +1,86 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { recordStock } from './stock.service';
 import prisma from '../config/prisma';
-import { CreateBookInput, UpdateBookInput, QueryBookInput } from '../validators/book.validator';
 import { HttpError } from '../utils/httpError';
+import { decimalVnd } from '../utils/money';
+import { galleryInclude, lockBook, replaceLegacyCover } from './book-image.service';
+import { CreateBookInput, UpdateBookInput, QueryBookInput } from '../validators/book.validator';
+
+function publicPrices<T extends { price: number; discountPrice: number | null }>(book: T): T {
+  return {
+    ...book, price: decimalVnd(book.price).toNumber(),
+    discountPrice: book.discountPrice === null ? null : decimalVnd(book.discountPrice).toNumber(),
+  };
+}
+
+function publicDetail<T extends { price: number; discountPrice: number | null; reviews: { rating: number }[] }>(book: T) {
+  const reviewCount = book.reviews.length;
+  const rating = reviewCount ? book.reviews.reduce((sum, review) => sum + review.rating, 0) / reviewCount : null;
+  return { ...publicPrices(book), rating, reviewCount };
+}
 
 export class BookService {
-  async getAll(query: QueryBookInput) {
-    const {
-      page, limit, search, categoryId, minPrice, maxPrice, sortBy, sortOrder,
-      translator, publisher, isbn, binding,
-    } = query;
+  async getAll(query: QueryBookInput, admin = false) {
+    const { page, limit, search, author, categoryId, minPrice, maxPrice, sortBy, sortOrder } = query;
     const skip = (page - 1) * limit;
 
-    const where: Prisma.BookWhereInput = {};
+    const where: Prisma.BookWhereInput = admin ? {} : { isActive: true, category: { isActive: true } };
+    if (author) where.author = author;
 
     if (search) {
       where.OR = [
         { title: { contains: search } },
         { author: { contains: search } },
-        { translator: { contains: search } },
-        { publisher: { contains: search } },
-        { isbn: { contains: search } },
       ];
     }
 
     if (categoryId) {
       where.categoryId = categoryId;
     }
-    if (translator) where.translator = { contains: translator };
-    if (publisher) where.publisher = { contains: publisher };
-    if (isbn) where.isbn = { contains: isbn };
-    if (binding) where.binding = binding;
 
-    if (minPrice !== undefined || maxPrice !== undefined) {
-      where.price = {};
-      if (minPrice !== undefined) where.price.gte = minPrice;
-      if (maxPrice !== undefined) where.price.lte = maxPrice;
-    }
-
-    if (sortBy === 'bestselling') {
-      const soldItems = await prisma.orderItem.findMany({
-        where: {
-          order: { is: { orderStatus: 'DELIVERED' } },
-          book: { is: where },
-        },
-        select: { bookId: true, quantity: true },
-      });
-      const soldQuantities = new Map<number, number>();
-      for (const item of soldItems) {
-        soldQuantities.set(item.bookId, (soldQuantities.get(item.bookId) ?? 0) + item.quantity);
-      }
-      const sortedBookIds = Array.from(soldQuantities.keys()).sort((left, right) => {
-        const difference = soldQuantities.get(left)! - soldQuantities.get(right)!;
-        return (sortOrder === 'asc' ? difference : -difference) || left - right;
-      });
-      const pageIds = sortedBookIds.slice(skip, skip + limit);
-      const books = await prisma.book.findMany({
-        where: { id: { in: pageIds } },
-        include: {
-          category: { select: { id: true, name: true, slug: true } },
-          reviews: { select: { rating: true } },
-        },
-      });
-      const booksById = new Map(books.map((book) => [book.id, book]));
-      return {
-        books: pageIds.flatMap((id) => {
-          const book = booksById.get(id);
-          return book ? [book] : [];
-        }),
-        pagination: {
-          page,
-          limit,
-          total: sortedBookIds.length,
-          totalPages: Math.ceil(sortedBookIds.length / limit),
-        },
-      };
-    }
-
-    if (sortBy === 'rating') {
-      const ratings = await prisma.review.findMany({
-        where: { book: { is: where } },
-        select: { bookId: true, rating: true },
-      });
-      const averages = new Map<number, { total: number; count: number }>();
-      for (const review of ratings) {
-        const current = averages.get(review.bookId) ?? { total: 0, count: 0 };
-        current.total += review.rating;
-        current.count += 1;
-        averages.set(review.bookId, current);
-      }
-      const sortedBookIds = Array.from(averages.keys()).sort((left, right) => {
-        const leftAverage = averages.get(left)!.total / averages.get(left)!.count;
-        const rightAverage = averages.get(right)!.total / averages.get(right)!.count;
-        return (sortOrder === 'asc' ? leftAverage - rightAverage : rightAverage - leftAverage) || left - right;
-      });
-      const pageIds = sortedBookIds.slice(skip, skip + limit);
-      const books = await prisma.book.findMany({
-        where: { id: { in: pageIds } },
-        include: {
-          category: { select: { id: true, name: true, slug: true } },
-          reviews: { select: { rating: true } },
-        },
-      });
-      const booksById = new Map(books.map((book) => [book.id, book]));
-      return {
-        books: pageIds.flatMap((id) => {
-          const book = booksById.get(id);
-          return book ? [book] : [];
-        }),
-        pagination: {
-          page,
-          limit,
-          total: sortedBookIds.length,
-          totalPages: Math.ceil(sortedBookIds.length / limit),
-        },
-      };
-    }
-
-    const [total, books] = await Promise.all([
+    const include = { category: { select: { id: true, name: true, slug: true } } } as const;
+    const [total, books] = sortBy === 'price' || minPrice !== undefined || maxPrice !== undefined
+      ? await prisma.$transaction(async tx => {
+        // Match the three-decimal effective price returned by the catalog and used in checkout.
+        const effectivePrice = Prisma.sql`ROUND(CAST(CAST(COALESCE(b.discountPrice, b.price) AS CHAR) AS DECIMAL(65, 25)), 3)`;
+        const filters = [Prisma.sql`1 = 1`];
+        if (!admin) filters.push(Prisma.sql`b.isActive = true AND c.isActive = true`);
+        if (categoryId) filters.push(Prisma.sql`b.categoryId = ${categoryId}`);
+        if (author) filters.push(Prisma.sql`b.author = ${author}`);
+        if (search) {
+          const pattern = `%${search}%`;
+          filters.push(Prisma.sql`(b.title LIKE ${pattern} OR b.author LIKE ${pattern})`);
+        }
+        if (minPrice !== undefined) filters.push(Prisma.sql`${effectivePrice} >= ${new Prisma.Decimal(minPrice)}`);
+        if (maxPrice !== undefined) filters.push(Prisma.sql`${effectivePrice} <= ${new Prisma.Decimal(maxPrice)}`);
+        const from = Prisma.sql`FROM books b JOIN categories c ON c.id = b.categoryId WHERE ${Prisma.join(filters, ' AND ')}`;
+        const column = { price: effectivePrice, createdAt: Prisma.sql`b.createdAt`, title: Prisma.sql`b.title` }[sortBy];
+        const direction = sortOrder === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
+        const [{ count }] = await tx.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*) AS count ${from}`;
+        const rows = await tx.$queryRaw<{ id: number }[]>`
+          SELECT b.id ${from} ORDER BY ${column} ${direction}, b.id ${direction} LIMIT ${limit} OFFSET ${skip}
+        `;
+        const pageBooks = await tx.book.findMany({ where: { id: { in: rows.map(row => row.id) } }, include });
+        const byId = new Map(pageBooks.map(book => [book.id, book]));
+        return [Number(count), rows.map(row => byId.get(row.id)!)] as const;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
+      : await Promise.all([
       prisma.book.count({ where }),
       prisma.book.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { [sortBy]: sortOrder },
-        include: {
-          category: {
-            select: { id: true, name: true, slug: true },
-          },
-          reviews: { select: { rating: true } },
-        },
+        where, skip, take: limit, orderBy: [{ [sortBy]: sortOrder }, { id: sortOrder }], include,
       }),
     ]);
 
+    const ratings = admin || !books.length ? [] : await prisma.review.groupBy({
+      by: ['bookId'], where: { bookId: { in: books.map(book => book.id) }, isHidden: false },
+      _avg: { rating: true }, _count: { _all: true },
+    });
+    const byBook = new Map(ratings.map(row => [row.bookId, row]));
     return {
-      books,
+      books: admin ? books : books.map(book => ({
+        ...publicPrices(book), rating: byBook.get(book.id)?._avg.rating ?? null,
+        reviewCount: byBook.get(book.id)?._count._all ?? 0,
+      })),
       pagination: {
         page,
         limit,
@@ -143,12 +90,14 @@ export class BookService {
     };
   }
 
-  async getById(id: number) {
+  async getById(id: number, admin = false) {
     const book = await prisma.book.findUnique({
-      where: { id },
+      where: { id, ...(admin ? {} : { isActive: true, category: { isActive: true } }) },
       include: {
+        images: galleryInclude,
         category: true,
         reviews: {
+          ...(admin ? {} : { where: { isHidden: false } }),
           include: {
             user: {
               select: { id: true, name: true, avatar: true },
@@ -163,15 +112,17 @@ export class BookService {
       throw new HttpError(404, 'Không tìm thấy thông tin sách');
     }
 
-    return book;
+    return admin ? book : publicDetail(book);
   }
 
   async getBySlug(slug: string) {
     const book = await prisma.book.findUnique({
-      where: { slug },
+      where: { slug, isActive: true, category: { isActive: true } },
       include: {
+        images: galleryInclude,
         category: true,
         reviews: {
+          where: { isHidden: false },
           include: {
             user: {
               select: { id: true, name: true, avatar: true },
@@ -185,10 +136,22 @@ export class BookService {
       throw new HttpError(404, 'Không tìm thấy thông tin sách');
     }
 
-    return book;
+    return publicDetail(book);
   }
 
-  async create(data: CreateBookInput) {
+  async getAuthors(search: string, page: number, limit: number) {
+    const groups = await prisma.book.groupBy({
+      by: ['author'],
+      where: { isActive: true, category: { isActive: true }, author: { contains: search, notIn: ['', 'Đang cập nhật'] } },
+      orderBy: { author: 'asc' },
+      skip: (page - 1) * limit,
+      take: limit + 1,
+      _count: { _all: true },
+    });
+    return { authors: groups.slice(0, limit).map(row => ({ name: row.author, books: row._count._all })), hasMore: groups.length > limit };
+  }
+
+  async create(data: CreateBookInput, contentHash?: string, actorId?: number) {
     const slug = data.title
       .toLowerCase()
       .normalize('NFD')
@@ -198,42 +161,59 @@ export class BookService {
       .trim()
       .replace(/\s+/g, '-') + `-${Date.now()}`;
 
-    return prisma.book.create({
+    return prisma.$transaction(async tx => {
+      const book = await tx.book.create({
       data: {
         ...data,
         slug,
+        ...(data.coverImage && { images: { create: { url: data.coverImage, contentHash } } }),
       },
       include: {
         category: true,
       },
+      });
+      await recordStock(tx, book, 'RECEIPT', book.stock, actorId);
+      return book;
     });
   }
 
-  async update(id: number, data: UpdateBookInput) {
-    const existing = await prisma.book.findUnique({
-      where: { id },
-      select: { id: true, price: true, discountPrice: true },
-    });
-
-    if (!existing) {
-      throw new HttpError(404, 'Không tìm thấy thông tin sách');
+  async update(id: number, data: UpdateBookInput, contentHash?: string, actorId?: number) {
+    const { stock, stockVersion, coverImage, ...fields } = data;
+    if (stock === undefined && coverImage === undefined) {
+      return prisma.book.update({
+        where: { id },
+        data: fields,
+        include: { category: true },
+      });
     }
+    if (stock !== undefined && stockVersion === undefined) throw new HttpError(400, 'Cần gửi phiên bản tồn kho.');
 
-    const price = data.price ?? existing.price;
-    const discountPrice = data.discountPrice ?? existing.discountPrice;
-    if (discountPrice !== null && discountPrice !== undefined && discountPrice >= price) {
-      throw new HttpError(400, 'Giá khuyến mãi phải thấp hơn giá gốc');
-    }
-
-    return prisma.book.update({
-      where: { id },
-      data,
-      include: { category: true },
-    });
+    return prisma.$transaction(async tx => {
+      const previous = await lockBook(tx, id);
+      const cover = coverImage === undefined ? {} : {
+        coverImage: await replaceLegacyCover(tx, id, previous.coverImage, coverImage || null, contentHash),
+      };
+      if (stock === undefined) {
+        return tx.book.update({ where: { id }, data: { ...fields, ...cover }, include: { category: true } });
+      }
+      // The version must be in the SQL UPDATE predicate, not only a preliminary lookup.
+      const updated = await tx.book.updateMany({
+        where: { id, stockVersion: { equals: stockVersion, lt: 2_147_483_647 } },
+        data: { ...fields, ...cover, stock, stockVersion: { increment: 1 } },
+      });
+      if (updated.count !== 1) {
+        const book = await tx.book.findUnique({ where: { id }, select: { id: true } });
+        if (!book) throw new HttpError(404, 'Không tìm thấy thông tin sách');
+        throw new HttpError(409, 'Tồn kho đã thay đổi. Hãy tải tồn kho mới trước khi lưu.', 'STOCK_CONFLICT');
+      }
+      const book = await tx.book.findUniqueOrThrow({ where: { id }, include: { category: true } });
+      await recordStock(tx, book, 'ADJUSTMENT', book.stock - previous.stock, actorId);
+      return book;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
   async delete(id: number) {
-    await this.getById(id);
+    await this.getById(id, true);
     return prisma.book.delete({
       where: { id },
     });

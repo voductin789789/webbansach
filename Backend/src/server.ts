@@ -1,26 +1,25 @@
-import { config } from './config/env';
+import { mailSettings, requireDatabaseUrl } from './config/env';
 import app from './app';
 import prisma from './config/prisma';
 
-const server = app.listen(config.PORT, () => {
-  console.log(`Server đang chạy tại: http://localhost:${config.PORT}`);
-  console.log(`Health check: http://localhost:${config.PORT}/api/health`);
+requireDatabaseUrl();
+
+const PORT = Number(process.env.PORT || 3000);
+const host = mailSettings()?.provider === 'local' ? '127.0.0.1' : '0.0.0.0';
+
+const server = app.listen(PORT, host, () => {
+  console.log(`🚀 Server đang chạy tại: http://localhost:${PORT}`);
+  console.log(`📡 Health check: http://localhost:${PORT}/api/health`);
+  console.log(`📡 Readiness check: http://localhost:${PORT}/api/ready`);
 });
 
-let isShuttingDown = false;
-
+// Xử lý đóng kết nối an toàn khi tắt server
 const handleShutdown = async (signal: string) => {
-  if (isShuttingDown) return;
-  isShuttingDown = true;
   console.log(`\nNhận tín hiệu ${signal}. Đang đóng các kết nối...`);
   server.close(async () => {
-    try {
-      await prisma.$disconnect();
-      console.log('Đã ngắt kết nối Prisma Database và dừng server.');
-    } catch (error) {
-      console.error('Không thể đóng kết nối Prisma Database:', error);
-      process.exitCode = 1;
-    }
+    await prisma.$disconnect();
+    console.log('✅ Đã ngắt kết nối Prisma Database và dừng server.');
+    process.exit(0);
   });
 };
 

@@ -1,109 +1,95 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Heart, ShoppingCart, Star } from 'lucide-react';
-import { Book } from '../types';
-import { getBook } from '../api/catalog';
-import { getApiErrorMessage } from '../api/response';
-import { useCart } from '../providers/CartProvider';
-import { formatVND } from '../types/formatVND';
-import { Button, Spinner } from '../components/ui';
-import BookCover from '../components/common/BookCover';
-import ReviewSection from '../components/common/ReviewSection';
-import { Modal } from '../components/ui';
-import { addToWishlist } from '../api/storefront';
-import { toast } from '../components/ui/Toast';
+import React, {useEffect, useState} from 'react';
+import {Link, useNavigate, useParams} from 'react-router-dom';
+import {fetchBook, fetchBooks} from '../api/bookApi';
+import BookCard from '../components/common/BookCard';
+import type {Book} from '../types';
+import {useCart} from '../providers/CartProvider';
+import {formatVND} from '../types/formatVND';
+import BookGallery from '../components/common/BookGallery';
+import BookEngagement from '../components/common/BookEngagement';
 import { useAuth } from '../providers/AuthProvider';
+import {ShoppingCart, Zap, Minus, Plus, ArrowLeft} from 'lucide-react';
 
-const BookDetailPage: React.FC = () => {
-  const { id = '' } = useParams();
-  const [book, setBook] = useState<Book | null>(null);
-  const [loading, setLoading] = useState(true);
+export default function BookDetailPage() {
+  const {id} = useParams();
+  const navigate = useNavigate();
+  const [book, setBook] = useState<Awaited<ReturnType<typeof fetchBook>> | null>(null);
   const [error, setError] = useState('');
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const { addToCart } = useCart();
-  const { isAuthenticated } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [quantity, setQuantity] = useState(1);
+  const [related, setRelated] = useState<Book[]>([]);
+  const {addItem, items} = useCart();
+  const { user } = useAuth();
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    getBook(id)
-      .then((result) => { if (active) setBook(result); })
-      .catch((reason: unknown) => {
-        if (active) setError(getApiErrorMessage(reason, 'Không tìm thấy thông tin sách.'));
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    setLoading(true); setError(''); setQuantity(1);
+    fetchBook(id || '').then(value => {if(active) setBook(value);})
+      .catch(() => {if(active) setError('Không tìm thấy sách.');})
+      .finally(() => {if(active) setLoading(false);});
+    return () => {active = false;};
   }, [id]);
 
-  if (loading) return <div className="container" style={{ padding: '56px 16px', textAlign: 'center' }}><Spinner size="lg" /></div>;
-  if (error || !book) return <div className="container" role="alert" style={{ padding: '36px 16px', color: '#B91C1C' }}>{error || 'Không tìm thấy sách.'}</div>;
+  useEffect(() => {
+    let active = true;
+    setRelated([]);
+    if (!book?.categoryId) return;
+    fetchBooks({ categoryId: book.categoryId, page: 1, limit: 9 }).then(result => {
+      if (active) setRelated(result.books.filter(item => item.id !== book.id).slice(0, 4));
+    }).catch(() => { if (active) setRelated([]); });
+    return () => { active = false; };
+  }, [book?.id, book?.categoryId]);
 
-  const saveToWishlist = async () => {
-    if (!isAuthenticated) {
-      toast.info('Đăng nhập để lưu sách yêu thích.');
-      return;
-    }
-    try {
-      await addToWishlist(book.id);
-      toast.success('Đã lưu vào tủ sách yêu thích.');
-    } catch (reason) {
-      toast.error(getApiErrorMessage(reason, 'Không thể lưu sách.'));
-    }
+  if (loading) return <div className="container" style={{padding:40}}>Đang tải chi tiết sách...</div>;
+  if (error || !book) return <div className="container" style={{padding:40}}>{error || 'Không tìm thấy sách'}</div>;
+
+  const available = Math.max(0, book.stock ?? 0);
+  const alreadyInCart = items.find(i=>i.bookId===book.id)?.quantity ?? 0;
+  const item = {bookId:book.id,title:book.title,author:book.author,price:book.price,coverImage:book.coverImage,stock:book.stock};
+  const buyNow = () => {
+    if (!available) return;
+    sessionStorage.setItem('bookstore_buy_now', JSON.stringify({...item, quantity}));
+    navigate('/checkout?mode=buy-now');
   };
-
   return (
-    <div className="container" style={{ padding: '36px 16px' }}>
-      <Link to="/books" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#2C3E50', marginBottom: '20px', fontWeight: 600 }}>
-        <ArrowLeft size={16} /> Quay lại danh sách
-      </Link>
-      <div style={{ background: '#FFFFFF', padding: '30px', borderRadius: '10px', border: '1px solid #E2E8F0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '32px' }}>
-        <div style={{ width: '100%', maxWidth: '320px', height: '420px', margin: '0 auto' }}>
-          <BookCover book={book} style={{ borderRadius: '8px', boxShadow: '0 8px 24px rgba(0,0,0,0.12)' }} />
-        </div>
+    <div className="container" style={{padding:'34px 16px 64px'}}>
+      <Link to="/books" style={{display:'inline-flex',alignItems:'center',gap:6,marginBottom:22}}><ArrowLeft size={17}/> Xem tất cả sách</Link>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(290px,1fr))',gap:40,background:'#fff',border:'1px solid #e2e8f0',padding:'clamp(18px,4vw,40px)',borderRadius:16}}>
+        <BookGallery key={book.id} book={book} />
         <div>
-          <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>{book.categoryName}</span>
-          <h1 style={{ fontSize: '26px', fontWeight: 800, color: '#2C3E50', margin: '6px 0 12px' }}>{book.title}</h1>
-          <p style={{ color: '#64748B', fontSize: '14px' }}>Tác giả: <strong>{book.author}</strong></p>
-          {book.rating > 0 && <p style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Star size={16} fill="#F59E0B" color="#F59E0B" />{book.rating.toFixed(1)} ({book.reviewCount || 0} đánh giá)</p>}
-          <div style={{ fontSize: '24px', fontWeight: 800, color: '#E74C3C' }}>
-            {formatVND(book.price)}
-            {book.originalPrice && <del style={{ marginLeft: '10px', color: '#94A3B8', fontSize: '15px' }}>{formatVND(book.originalPrice)}</del>}
+          <span style={{color:'#64748b',fontSize:14}}>{book.categoryName || 'Sách'}</span>
+          <h1 style={{fontSize:'clamp(24px,3vw,34px)',lineHeight:1.25,margin:'12px 0 18px',color:'#1e293b'}}>{book.title}</h1>
+          <p style={{margin:'8px 0',color:'#475569'}}>Tác giả: <strong>{book.author || 'Đang cập nhật'}</strong></p>
+          <div style={{background:'#fff7ed',padding:'20px 18px',borderRadius:10,margin:'20px 0'}}>
+            <strong style={{fontSize:30,color:'#dc2626'}}>{formatVND(book.price)}</strong>
+            {book.originalPrice && book.originalPrice > book.price && <span style={{marginLeft:12,color:'#94a3b8',textDecoration:'line-through'}}>{formatVND(book.originalPrice)}</span>}
           </div>
-          <p style={{ color: '#475569', lineHeight: 1.7, margin: '18px 0' }}>{book.description || 'Chưa có mô tả cho sách này.'}</p>
-          {book.quote && <blockquote style={{ margin: '16px 0', padding: '12px 16px', borderLeft: '3px solid #E74C3C', background: '#F8FAFC', color: '#475569' }}>{book.quote}</blockquote>}
-          <p style={{ color: book.stock ? '#15803D' : '#B91C1C' }}>{book.stock ? `Còn ${book.stock} cuốn` : 'Hết hàng'}</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <Button variant="primary" icon={<ShoppingCart size={16} />} disabled={!book.stock} onClick={() => addToCart(book, 1)}>
-              {book.stock ? 'Thêm vào giỏ hàng' : 'Hết hàng'}
-            </Button>
-            <Button variant="outline" icon={<Heart size={16} />} onClick={() => void saveToWishlist()}>Yêu thích</Button>
-            {book.samplePdfUrl && <Button variant="outline" onClick={() => setPreviewOpen(true)}>Đọc thử</Button>}
+          <p style={{color:available ? '#15803d' : '#b91c1c',fontWeight:600}}>{available ? `Còn ${available} cuốn` : 'Tạm hết hàng'}</p>
+          <div style={{display:'flex',alignItems:'center',gap:16,margin:'24px 0'}}>
+            <span>Số lượng</span>
+            <div style={{display:'inline-flex',alignItems:'center',border:'1px solid #cbd5e1',borderRadius:8,overflow:'hidden'}}>
+              <button type="button" aria-label="Giảm số lượng" disabled={quantity<=1} onClick={()=>setQuantity(q=>Math.max(1,q-1))} style={{padding:'10px 12px',border:0,background:'#f8fafc',cursor:'pointer'}}><Minus size={16}/></button>
+              <span style={{minWidth:44,textAlign:'center',fontWeight:700}}>{quantity}</span>
+              <button type="button" aria-label="Tăng số lượng" disabled={quantity>=available} onClick={()=>setQuantity(q=>Math.min(available,q+1))} style={{padding:'10px 12px',border:0,background:'#f8fafc',cursor:'pointer'}}><Plus size={16}/></button>
+            </div>
           </div>
-          <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '8px 14px', color: '#64748B', fontSize: '14px', marginTop: '22px' }}>
-            {book.isbn && <><dt>ISBN</dt><dd style={{ margin: 0 }}>{book.isbn}</dd></>}
-            <dt>Tác giả</dt><dd style={{ margin: 0 }}>{book.author}</dd>
-            {book.translator && <><dt>Dịch giả</dt><dd style={{ margin: 0 }}>{book.translator}</dd></>}
-            {book.publisher && <><dt>Nhà xuất bản</dt><dd style={{ margin: 0 }}>{book.publisher}</dd></>}
-            {book.publishYear && <><dt>Năm xuất bản</dt><dd style={{ margin: 0 }}>{book.publishYear}</dd></>}
-            {book.pages && <><dt>Số trang</dt><dd style={{ margin: 0 }}>{book.pages}</dd></>}
-            {book.binding && <><dt>Hình thức</dt><dd style={{ margin: 0 }}>{book.binding === 'HARDCOVER' ? 'Bìa cứng' : book.binding === 'DUST_JACKET' ? 'Bìa áo' : 'Bìa mềm'}</dd></>}
-            {book.weightGrams && <><dt>Khối lượng</dt><dd style={{ margin: 0 }}>{book.weightGrams} g</dd></>}
-            {(book.widthMm || book.heightMm || book.lengthMm) && <><dt>Kích thước</dt><dd style={{ margin: 0 }}>{[book.widthMm, book.heightMm, book.lengthMm].filter(Boolean).join(' × ')} mm</dd></>}
-          </dl>
+          <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+            <button type="button" disabled={!available || alreadyInCart>=available} onClick={()=>addItem(item,quantity)} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',gap:9,padding:'14px 20px',border:'1px solid #dc2626',color:'#dc2626',background:'#fff',borderRadius:8,fontWeight:700,cursor:available?'pointer':'not-allowed'}}><ShoppingCart size={19}/> {alreadyInCart>=available && available>0 ? "Đã đạt giới hạn kho" : "Thêm vào giỏ"}</button>
+            <button type="button" disabled={!available} onClick={buyNow} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',gap:9,padding:'14px 30px',border:0,color:'#fff',background:available?'#dc2626':'#94a3b8',borderRadius:8,fontWeight:700,cursor:available?'pointer':'not-allowed'}}><Zap size={19}/> Mua ngay</button>
+          </div>
+          <div style={{borderTop:'1px solid #e2e8f0',marginTop:32,paddingTop:20}}><h2 style={{fontSize:21}}>Thông tin sách</h2>
+            {book.publisher && <p>Nhà xuất bản: {book.publisher}</p>}
+            {book.publishYear && <p>Năm xuất bản: {book.publishYear}</p>}
+            {book.isbn && <p>ISBN: {book.isbn}</p>}
+            <p style={{lineHeight:1.8,color:'#475569'}}>{book.description || 'Thông tin mô tả đang được cập nhật.'}</p></div>
         </div>
       </div>
-      {book.backImage && <img src={book.backImage} alt={`Bìa sau sách ${book.title}`} loading="lazy" style={{ width: 140, marginTop: 16, borderRadius: 6 }} />}
-      <ReviewSection key={book.id} bookId={book.id} initialReviews={book.reviews ?? []} />
-      <Modal open={previewOpen} onClose={() => setPreviewOpen(false)} title={`Đọc thử: ${book.title}`} maxWidth="900px">
-        {book.samplePdfUrl && (
-          <>
-            <p>Bản đọc thử do nhà sách cung cấp. Bản xem trước được cấu hình tối đa 10 trang; quyền kiểm soát tệp gốc phụ thuộc nơi lưu trữ PDF.</p>
-            <iframe title={`Bản đọc thử ${book.title}`} src={`${book.samplePdfUrl}#page=1&toolbar=0&navpanes=0`} style={{ width: '100%', height: '70vh', border: '1px solid #E2E8F0' }} />
-          </>
-        )}
-      </Modal>
+      <BookEngagement key={`${book.id}-${user?.id ?? 'guest'}`} id={book.id} initialReviews={book.reviews} />
+      {related.length > 0 && <section className="related-books" aria-labelledby="related-title">
+        <div className="section-heading"><div><span className="eyebrow">CÙNG CHỦ ĐỀ</span><h2 id="related-title">Sách liên quan</h2></div>
+          <Link to={`/books?categoryId=${encodeURIComponent(book.categoryId)}`}>Xem sách cùng danh mục →</Link></div>
+        <div className="book-grid">{related.map(item => <BookCard key={item.id} book={item}/>)}</div>
+      </section>}
     </div>
   );
-};
-
-export default BookDetailPage;
+}

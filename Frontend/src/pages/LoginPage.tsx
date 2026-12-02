@@ -1,42 +1,45 @@
+import './AuthPages.css';
 // src/pages/LoginPage.tsx
 import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { api } from '../api/httpClient';
+import { passwordFitsBcrypt } from '../api/passwordPolicy';
 import { useAuth } from '../providers/AuthProvider';
 import { toast } from '../components/ui/Toast';
 import { Button, Input } from '../components/ui';
 import { BookOpen, Lock, Mail } from 'lucide-react';
-import { getApiErrorMessage } from '../api/response';
-import { loginWithPassword, mapApiUser } from '../api/auth';
 
 export const LoginPage: React.FC = () => {
-  const [email, setEmail] = useState('');
+  const location = useLocation();
+  const [email, setEmail] = useState(
+    typeof (location.state as {email?:string} | null)?.email === 'string'
+      ? (location.state as {email:string}).email
+      : ''
+  );
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-
+  const redirectTo = (location.state as {from?:string} | null)?.from;
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    if (!passwordFitsBcrypt(password)) { toast.error('Mật khẩu tối đa 72 byte UTF-8.'); return; }
     setSubmitting(true);
     try {
-      const result = await loginWithPassword(email.trim(), password);
-      const user = mapApiUser(result.user);
-      login(user, result.token);
-      toast.success('Đăng nhập thành công.');
-      const destination = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
-      navigate(destination || (user.role === 'admin' ? '/admin/dashboard' : '/'), { replace: true });
-    } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Không thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại.'));
-    } finally {
-      setSubmitting(false);
-    }
+      const response = await api.post('/auth/login', { email, password });
+      const { user, token } = response.data.data;
+      login({ ...user, id: String(user.id), role: user.role.toLowerCase() }, token);
+      toast.success('Đăng nhập thành công');
+      navigate(redirectTo?.startsWith('/') && !redirectTo.startsWith('//') ? redirectTo : (user.role === 'ADMIN' ? '/admin/dashboard' : '/'), {replace:true});
+    } catch { toast.error('Đăng nhập thất bại, vui lòng kiểm tra tài khoản'); }
+    finally { setSubmitting(false); }
   };
 
   return (
     <div
       style={{
-        minHeight: '70vh',
+        minHeight: '70vh', background: 'radial-gradient(ellipse at 10% 15%,#fcebe7 0,transparent 36%),#f6f8fb',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -46,12 +49,12 @@ export const LoginPage: React.FC = () => {
       <div
         style={{
           backgroundColor: '#FFFFFF',
-          borderRadius: '12px',
+          borderRadius: '20px',
           border: '1px solid #E2E8F0',
-          padding: '36px',
+          padding: '44px',
           width: '100%',
-          maxWidth: '420px',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.06)',
+          maxWidth: '465px',
+          boxShadow: '0 24px 64px rgba(42,58,80,0.1)',
         }}
       >
         <div style={{ textAlign: 'center', marginBottom: '28px' }}>
@@ -82,6 +85,7 @@ export const LoginPage: React.FC = () => {
           <Input
             label="Email"
             type="email"
+            autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             leftIcon={<Mail size={16} />}
@@ -91,19 +95,19 @@ export const LoginPage: React.FC = () => {
           <Input
             label="Mật khẩu"
             type="password"
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             leftIcon={<Lock size={16} />}
             required
           />
 
-          <Button type="submit" variant="primary" fullWidth size="lg" loading={submitting}>
-            Đăng Nhập
+          <p className="login-recovery-link"><Link to="/forgot-password" state={{ email }}>Quên mật khẩu?</Link></p>
+          <Button type="submit" variant="primary" fullWidth size="lg" disabled={submitting}>
+            {submitting ? 'Đang đăng nhập...' : 'Đăng Nhập'}
           </Button>
         </form>
-        <p style={{ textAlign: 'center', margin: '18px 0 0', color: '#64748B', fontSize: '14px' }}>
-          Chưa có tài khoản? <Link to="/register" style={{ color: '#E74C3C', fontWeight: 700 }}>Đăng ký</Link>
-        </p>
+        <p style={{ textAlign: 'center' }}>Chưa có tài khoản? <Link to="/register">Đăng ký</Link></p>
       </div>
     </div>
   );

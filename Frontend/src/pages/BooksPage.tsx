@@ -1,188 +1,366 @@
-import React, { FormEvent, useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
-import { Book, Category } from '../types';
-import { getBooks, getCategories } from '../api/catalog';
-import BookCard from '../components/common/BookCard';
-import { BookCardSkeleton } from '../components/ui/Skeleton';
-import { Button, Input, Spinner } from '../components/ui';
-import { demoBooks, demoCategories } from '../data/demoCatalog';
+import { useEffect, useState } from 'react';
+import {
+  useNavigate,
+  useParams,
+  useSearchParams
+} from 'react-router-dom';
 
-const BooksPage: React.FC = () => {
+import { api } from '../api/httpClient';
+import { fetchBooks } from '../api/bookApi';
+import type { Book } from '../types';
+import BookCard from '../components/common/BookCard';
+import { Search, SlidersHorizontal } from 'lucide-react';
+
+interface Category {
+  id: number;
+  name: string;
+  slug: string;
+}
+
+export default function BooksPage() {
+  const [params, setParams] = useSearchParams();
   const { slug } = useParams();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [categories, setCategories] = useState<Category[]>([]);
+  const navigate = useNavigate();
+
   const [books, setBooks] = useState<Book[]>([]);
-  const [search, setSearch] = useState(searchParams.get('search') || '');
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [appliedMinPrice, setAppliedMinPrice] = useState('');
-  const [appliedMaxPrice, setAppliedMaxPrice] = useState('');
-  const [sortBy, setSortBy] = useState<'createdAt' | 'price' | 'title' | 'bestselling' | 'rating'>(() => {
-    const requestedSort = searchParams.get('sort');
-    return requestedSort === 'price' || requestedSort === 'title' || requestedSort === 'bestselling' || requestedSort === 'rating'
-      ? requestedSort
-      : 'createdAt';
-  });
-  const [translator, setTranslator] = useState('');
-  const [publisher, setPublisher] = useState('');
-  const [isbn, setIsbn] = useState('');
-  const [binding, setBinding] = useState<Book['binding'] | ''>('');
-  const [page, setPage] = useState(Number(searchParams.get('page')) || 1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
+
+  const [pages, setPages] = useState(1);
+  const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [demoMode, setDemoMode] = useState(false);
 
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const search = params.get('search') || '';
+  const categoryId = params.get('categoryId') || '';
+  const sort = params.get('sort') || 'newest';
+
+  const minPrice = params.get('minPrice') || undefined;
+  const maxPrice = params.get('maxPrice') || undefined;
+
+  // Nội dung đang nhập, độc lập với URL.
+  const [searchInput, setSearchInput] = useState(search);
+
+  // Trạng thái bộ gõ tiếng Việt.
+  const [composing, setComposing] = useState(false);
+
+  // Đồng bộ khi chuyển trang hoặc thay đổi URL.
+  useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
+
+  // Chỉ tìm kiếm sau khi người dùng ngừng gõ 350ms.
+  useEffect(() => {
+    const keyword = searchInput.trim().normalize('NFC');
+
+    if (composing || keyword === search) return;
+
+    const timer = window.setTimeout(() => {
+      setParams(previous => {
+        const next = new URLSearchParams(previous);
+
+        if (keyword) {
+          next.set('search', keyword);
+        } else {
+          next.delete('search');
+        }
+
+        next.delete('page');
+
+        return next;
+      }, { replace: true });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [searchInput, search, composing, setParams]);
+
+  // Tải danh mục.
   useEffect(() => {
     let active = true;
-    getCategories()
-      .then((result) => { if (active) setCategories(result); })
-      .catch(() => {
+
+    api.get('/categories')
+      .then(response => {
         if (active) {
-          setCategories(demoCategories);
-          setDemoMode(true);
+          setCategories(response.data.data || []);
         }
+      })
+      .catch(() => {
+        if (active) setCategories([]);
+      })
+      .finally(() => {
+        if (active) setCategoriesLoaded(true);
       });
-    return () => { active = false; };
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const categoryId = useMemo(() => {
-    if (!slug) return undefined;
-    return categories.find((category) => category.slug === slug)?.id;
-  }, [categories, slug]);
-
+  // Tải danh sách sách.
   useEffect(() => {
-    if (slug && categories.length > 0 && !categoryId) {
-      setError('Danh mục không tồn tại.');
-      setLoading(false);
-      return;
-    }
-
     let active = true;
+
+    if (slug && !categoriesLoaded) return;
+
     setLoading(true);
     setError('');
-    getBooks({
-      page,
-      limit: 12,
-      search: searchParams.get('search') || undefined,
-      categoryId,
-      minPrice: appliedMinPrice || undefined,
-      maxPrice: appliedMaxPrice || undefined,
-      translator: translator.trim() || undefined,
-      publisher: publisher.trim() || undefined,
-      isbn: isbn.trim() || undefined,
-      binding: binding || undefined,
-      sortBy,
-      sortOrder: sortBy === 'price' || sortBy === 'title' ? 'asc' : 'desc',
-    })
-      .then((result) => {
-        if (!active) return;
-        setBooks(result.books);
-        setTotalPages(Math.max(result.totalPages, 1));
-      })
-      .catch(() => {
-        if (active) {
-          const query = (searchParams.get('search') || '').trim().toLocaleLowerCase('vi');
-          const fallbackBooks = demoBooks.filter((book) =>
-            (!categoryId || book.categoryId === categoryId) &&
-            (!query || `${book.title} ${book.author} ${book.categoryName}`.toLocaleLowerCase('vi').includes(query))
+
+    async function loadBooks() {
+      try {
+        let id = categoryId;
+
+        if (slug) {
+          const category = categories.find(
+            item => item.slug === slug
           );
-          setBooks(fallbackBooks);
-          setTotalPages(1);
-          setDemoMode(true);
-          setError('');
+
+          if (!category) {
+            setBooks([]);
+            setCount(0);
+            setPages(1);
+            return;
+          }
+
+          id = String(category.id);
         }
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [page, searchParams, categoryId, slug, categories.length, appliedMinPrice, appliedMaxPrice, sortBy, translator, publisher, isbn, binding]);
 
-  const submitSearch = (event: FormEvent) => {
-    event.preventDefault();
-    setPage(1);
-    setSearchParams(search.trim() ? { search: search.trim(), page: '1' } : {});
-  };
+        const sorting: Record<
+          string,
+          { sortBy: string; sortOrder: string }
+        > = {
+          newest: {
+            sortBy: 'createdAt',
+            sortOrder: 'desc'
+          },
+          priceAsc: {
+            sortBy: 'price',
+            sortOrder: 'asc'
+          },
+          priceDesc: {
+            sortBy: 'price',
+            sortOrder: 'desc'
+          },
+          title: {
+            sortBy: 'title',
+            sortOrder: 'asc'
+          }
+        };
 
-  const applyPriceFilter = () => {
-    const min = minPrice ? Number(minPrice) : undefined;
-    const max = maxPrice ? Number(maxPrice) : undefined;
-    if (min !== undefined && max !== undefined && min > max) {
-      setError('Giá tối thiểu không được lớn hơn giá tối đa.');
-      return;
+        const result = await fetchBooks({
+          page,
+          limit: 12,
+          search: search || undefined,
+          categoryId: id || undefined,
+          minPrice,
+          maxPrice,
+          ...(sorting[sort] || sorting.newest)
+        });
+
+        if (active) {
+          setBooks(result.books);
+          setPages(result.pagination?.totalPages || 1);
+          setCount(result.pagination?.total || 0);
+        }
+
+      } catch {
+        if (active) {
+          setError(
+            'Không thể tải danh sách sách. Hãy kiểm tra Backend.'
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     }
-    setAppliedMinPrice(minPrice);
-    setAppliedMaxPrice(maxPrice);
-    setError('');
-    setPage(1);
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set('page', '1');
+
+    void loadBooks();
+
+    return () => {
+      active = false;
+    };
+
+  }, [
+    page,
+    search,
+    categoryId,
+    slug,
+    sort,
+    minPrice,
+    maxPrice,
+    categories,
+    categoriesLoaded
+  ]);
+
+  // Cập nhật bộ lọc và phân trang.
+  const change = (key: string, value: string) => {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+
+      if (value) {
+        next.set(key, value);
+      } else {
+        next.delete(key);
+      }
+
+      if (key !== 'page') {
+        next.delete('page');
+      }
+
       return next;
     });
   };
-
-  const changePage = (nextPage: number) => {
-    setPage(nextPage);
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set('page', String(nextPage));
-      return next;
-    });
-  };
-
-  const selectedCategory = categories.find((category) => category.slug === slug);
 
   return (
-    <div className="container" style={{ padding: '36px 16px' }}>
-      <h1 style={{ fontSize: '24px', fontWeight: 800, color: '#2C3E50', marginBottom: '20px' }}>
-        {selectedCategory?.name || 'Tất cả sách'}
-      </h1>
-      {demoMode && <p role="status" style={{ padding: '12px 16px', background: '#FFF7E6', borderLeft: '4px solid #D97706', color: '#78350F' }}><strong>Chế độ mô phỏng:</strong> một phần sách hoặc danh mục có thể dùng dữ liệu mẫu; xác nhận đơn hàng cần kết nối Backend.</p>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '20px' }}>
-        <form onSubmit={submitSearch} style={{ display: 'flex', gap: '8px', gridColumn: 'span 2' }}>
-          <Input aria-label="Tìm sách" placeholder="Tên sách, tác giả, ISBN, dịch giả hoặc NXB" value={search} onChange={(event) => setSearch(event.target.value)} style={{ marginBottom: 0 }} />
-          <Button type="submit">Tìm kiếm</Button>
-        </form>
-        <Input aria-label="Giá từ" type="number" min="0" placeholder="Giá từ" value={minPrice} onChange={(event) => setMinPrice(event.target.value)} style={{ marginBottom: 0 }} />
-        <Input aria-label="Giá đến" type="number" min="1" placeholder="Giá đến" value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} style={{ marginBottom: 0 }} />
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569', fontSize: '14px' }}>
-          Sắp xếp
-          <select value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setPage(1); }} style={{ padding: '10px', borderRadius: '6px', border: '1px solid #CBD5E1' }}>
-            <option value="createdAt">Mới nhất</option>
-            <option value="price">Giá thấp trước</option>
-            <option value="title">Tên sách</option>
-            <option value="bestselling">Bán chạy</option>
-            <option value="rating">Đánh giá cao</option>
+    <main className="container catalog-page">
+
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">
+            TỦ SÁCH CỦA CHÚNG TÔI
+          </span>
+
+          <h1>Khám phá sách</h1>
+
+          <p>
+            Tìm cuốn sách bạn yêu thích từ kho sách hiện có.
+          </p>
+        </div>
+      </div>
+
+      <section
+        className="catalog-tools"
+        aria-label="Bộ lọc sách"
+      >
+        <div className="catalog-search">
+          <Search size={19} />
+
+          <input
+            aria-label="Tìm sách"
+            placeholder="Tìm theo tên sách hoặc tác giả..."
+            value={searchInput}
+            maxLength={191}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={event => {
+              setSearchInput(event.target.value);
+            }}
+            onCompositionStart={() => {
+              setComposing(true);
+            }}
+            onCompositionEnd={event => {
+              setSearchInput(event.currentTarget.value);
+              setComposing(false);
+            }}
+          />
+        </div>
+
+        <label className="catalog-select">
+          <SlidersHorizontal size={17} />
+
+          <select
+            aria-label="Danh mục sách"
+            value={
+              slug
+                ? categories.find(c => c.slug === slug)?.id || ''
+                : categoryId
+            }
+            onChange={event => {
+              const value = event.target.value;
+
+              if (slug) {
+                const next = new URLSearchParams(params);
+
+                if (value) {
+                  next.set('categoryId', value);
+                } else {
+                  next.delete('categoryId');
+                }
+
+                next.delete('page');
+
+                navigate(`/books?${next.toString()}`);
+              } else {
+                change('categoryId', value);
+              }
+            }}
+          >
+            <option value="">Tất cả danh mục</option>
+
+            {categories.map(category => (
+              <option
+                key={category.id}
+                value={category.id}
+              >
+                {category.name}
+              </option>
+            ))}
           </select>
         </label>
-        <Button type="button" variant="outline" onClick={applyPriceFilter}>Lọc giá</Button>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 20 }}>
-        <Input aria-label="Dịch giả" placeholder="Dịch giả" value={translator} onChange={(event) => { setTranslator(event.target.value); setPage(1); }} style={{ marginBottom: 0 }} />
-        <Input aria-label="Nhà xuất bản" placeholder="Nhà xuất bản" value={publisher} onChange={(event) => { setPublisher(event.target.value); setPage(1); }} style={{ marginBottom: 0 }} />
-        <Input aria-label="ISBN" placeholder="ISBN" value={isbn} onChange={(event) => { setIsbn(event.target.value); setPage(1); }} style={{ marginBottom: 0 }} />
-        <select aria-label="Hình thức bìa" value={binding} onChange={(event) => { setBinding(event.target.value as Book['binding'] | ''); setPage(1); }} style={{ padding: 10, borderRadius: 6, border: '1px solid #CBD5E1' }}>
-          <option value="">Mọi hình thức bìa</option><option value="PAPERBACK">Bìa mềm</option><option value="HARDCOVER">Bìa cứng</option><option value="DUST_JACKET">Bìa áo</option>
-        </select>
-      </div>
-      {loading ? (
-        <div className="book-grid">{Array.from({ length: 4 }).map((_, index) => <BookCardSkeleton key={index} />)}</div>
-      ) : error ? (
-        <p role="alert" style={{ color: '#B91C1C' }}>{error}</p>
-      ) : books.length === 0 ? (
-        <p style={{ color: '#64748B' }}>Không tìm thấy sách phù hợp.</p>
-      ) : (
-        <>
-          <div className="book-grid">{books.map((book) => <BookCard key={book.id} book={book} />)}</div>
-          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', marginTop: '28px' }}>
-            <Button variant="outline" disabled={page <= 1} onClick={() => changePage(page - 1)}>Trước</Button>
-            <span>Trang {page} / {totalPages}</span>
-            <Button variant="outline" disabled={page >= totalPages} onClick={() => changePage(page + 1)}>Tiếp</Button>
-          </div>
-        </>
-      )}
-    </div>
-  );
-};
 
-export default BooksPage;
+        <select
+          className="sort-select"
+          aria-label="Sắp xếp sách"
+          value={sort}
+          onChange={event => change('sort', event.target.value)}
+        >
+          <option value="newest">Mới cập nhật</option>
+          <option value="priceAsc">Giá thấp đến cao</option>
+          <option value="priceDesc">Giá cao đến thấp</option>
+          <option value="title">Tên A – Z</option>
+        </select>
+      </section>
+
+      <div className="catalog-summary">
+        {loading
+          ? 'Đang tải sách...'
+          : error
+            ? 'Không tải được sách'
+            : `${count.toLocaleString('vi-VN')} đầu sách phù hợp`}
+      </div>
+
+      {error ? (
+        <p role="alert" className="error-text">
+          {error}
+        </p>
+      ) : loading ? (
+        <p>Đang tải dữ liệu...</p>
+      ) : books.length > 0 ? (
+        <div className="book-grid">
+          {books.map(book => (
+            <BookCard key={book.id} book={book} />
+          ))}
+        </div>
+      ) : (
+        <div className="empty-state">
+          Không có cuốn sách nào phù hợp.
+          Hãy thử từ khóa hoặc danh mục khác.
+        </div>
+      )}
+
+      {!loading && !error && pages > 1 && (
+        <nav
+          aria-label="Phân trang"
+          className="pagination"
+        >
+          <button
+            disabled={page <= 1}
+            onClick={() => change('page', String(page - 1))}
+          >
+            ← Trước
+          </button>
+
+          <span>Trang {page} / {pages}</span>
+
+          <button
+            disabled={page >= pages}
+            onClick={() => change('page', String(page + 1))}
+          >
+            Sau →
+          </button>
+        </nav>
+      )}
+
+    </main>
+  );
+}
