@@ -1,0 +1,13 @@
+.git
+.agents
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/.phase*
+**/.mysql-test-*
+**/*.log
+**/test-results
+**/playwright-report
+Frontend/assets
+Backend/upload/images

@@ -1,23 +1,22 @@
-# Dependencies
 **/node_modules/
-
-# Build output and test artifacts
 **/dist/
-**/coverage/
-**/.vite/
-
-# Local configuration and secrets
+/Frontend/assets/
 **/.env
 **/.env.*
 !**/.env.example
-
-# Local uploads and logs
-**/upload/
-**/uploads/
 **/*.log
-
-# Agent/editor files are not part of the application
-.agents/
-.vscode/
-.DS_Store
-Thumbs.db
+**/.cache/
+**/.vite/
+**/.npm/
+**/.npm-cache/
+**/.phase[0-9]-*/
+**/.audit-*/
+**/.mysql-test-*/
+/.local-backups/
+**/coverage/
+**/test-results/
+**/playwright-report/
+**/*.tmp
+**/*.temp
+**/*.tsbuildinfo
+/Backend/upload/images/
